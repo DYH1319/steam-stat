@@ -917,8 +917,9 @@
       "apiMethod": "nintendoLoginBegin",
       "channel": "nintendo:login:begin",
       "direction": "invoke",
+      "request": "NintendoLoginBeginRequest",
       "response": "NintendoLoginBegin",
-      "allowsEmptyRequest": true
+      "allowsEmptyRequest": false
     },
     {
       "apiMethod": "nintendoLoginCancel",
@@ -3833,6 +3834,9 @@
       "loginId": "string",
       "url": "string",
       "windowOpened": "boolean"
+    },
+    "NintendoLoginBeginRequest": {
+      "openWindow": "boolean"
     },
     "NintendoLoginCompleteRequest": {
       "callbackUrl": "string",

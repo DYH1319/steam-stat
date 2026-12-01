@@ -527,7 +527,7 @@ public static class NintendoIpc
 {
     public static readonly IpcInvoke<IpcNoRequest, NintendoStatusDto> GetStatus =
         new("nintendo:status:get", "nintendoStatusGet");
-    public static readonly IpcInvoke<IpcNoRequest, NintendoLoginBeginDto> BeginLogin =
+    public static readonly IpcInvoke<NintendoLoginBeginRequest, NintendoLoginBeginDto> BeginLogin =
         new("nintendo:login:begin", "nintendoLoginBegin");
     public static readonly IpcInvoke<NintendoLoginCompleteRequest, NintendoLoginResultDto> CompleteLogin =
         new("nintendo:login:complete", "nintendoLoginComplete");

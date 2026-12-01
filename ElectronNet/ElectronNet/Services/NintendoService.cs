@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using ElectronNet.Features.Nintendo;
+using ElectronNet.Infrastructure;
 using ElectronNet.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -26,7 +27,7 @@ internal interface INintendoWeeklySource
 }
 
 /// <summary>
-/// Nintendo 游玩记录（实验功能，默认关闭）：绑定任天堂账号、在应用运行期间定时读取 Play Activity、
+/// Nintendo 游玩记录（默认关闭）：绑定任天堂账号、在应用运行期间定时读取 Play Activity、
 /// 给渲染层紧凑数据集。没启用或没确认风险说明时不发任何请求。
 /// 登录凭证经 <see cref="ISecretStore"/> 加密存在 nintendo_credential（不能安全保存时只留在内存里），
 /// 不进设置、同步、备份、导出和诊断包。
@@ -51,7 +52,7 @@ internal sealed class NintendoService(
     private readonly Dictionary<string, string> _memoryTokens = new(StringComparer.Ordinal);
     private readonly HashSet<Task> _backgroundSyncs = [];
     private readonly CancellationTokenSource _lifetime = new();
-    private (string Id, NintendoLoginRequest Request, DateTimeOffset CreatedAt)? _login;
+    private (string Id, NintendoLoginRequest Request, DateTimeOffset CreatedAt, bool External)? _login;
     private ITimer? _timer;
     private long _lastRunAt;
     private volatile bool _syncing;
@@ -159,13 +160,14 @@ internal sealed class NintendoService(
 
     #region 登录
 
-    /// <summary>开始一次登录：生成 PKCE，打开应用内登录窗口。同一时间只有一次登录，新的会让旧的失效。</summary>
-    public async Task<NintendoLoginBeginDto> BeginLoginAsync(CancellationToken cancellationToken = default)
+    /// <summary>开始一次登录：生成 PKCE，由用户选择是否打开应用内登录窗口。同一时间只有一次登录，新的会让旧的失效。</summary>
+    public async Task<NintendoLoginBeginDto> BeginLoginAsync(bool openWindow = true, CancellationToken cancellationToken = default)
     {
         var request = NintendoLoginRequest.Create();
-        var id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
-        lock (_lock) _login = (id, request, timeProvider.GetUtcNow());
-        if (!Active) return new NintendoLoginBeginDto { LoginId = id, Url = request.Url.AbsoluteUri, WindowOpened = false };
+        var id = "n-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
+        lock (_lock) _login = (id, request, timeProvider.GetUtcNow(), !openWindow);
+        loginWindow.Close();
+        if (!openWindow || !Active) return new NintendoLoginBeginDto { LoginId = id, Url = request.Url.AbsoluteUri, WindowOpened = false };
 
         var opened = await loginWindow.OpenAsync(
             request.Url,
@@ -246,16 +248,20 @@ internal sealed class NintendoService(
             => new() { LoginId = request.LoginId, Status = status, Account = account };
 
         if (!Active) return Result("inactive");
-        NintendoLoginRequest? login;
+        (NintendoLoginRequest Request, bool External)? login;
         lock (_lock)
         {
             login = _login is { } current && current.Id == request.LoginId && timeProvider.GetUtcNow() - current.CreatedAt < LoginLifetime
-                ? current.Request
+                ? (current.Request, current.External)
                 : null;
         }
         if (login == null) return Result("expired");
 
-        var callback = NintendoCallback.Parse(request.CallbackUrl, login.State);
+        var text = (IpcSecret.Decode(request.CallbackUrl) ?? request.CallbackUrl).Trim();
+        // 外部登录支持只粘贴 code；任天堂仍会用本次登录的 PKCE verifier 校验它。
+        var callback = login.Value.External && text.Length > 0 && text.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.' or '~' or '=')
+            ? new NintendoCallback(text, null)
+            : NintendoCallback.Parse(text, login.Value.Request.State);
         if (callback.Error != null) return Result(callback.Error);
         lock (_lock)
         {
@@ -267,7 +273,7 @@ internal sealed class NintendoService(
 
         try
         {
-            var sessionToken = await client.ExchangeSessionTokenAsync(callback.Code!, login.CodeVerifier, cancellationToken).ConfigureAwait(false);
+            var sessionToken = await client.ExchangeSessionTokenAsync(callback.Code!, login.Value.Request.CodeVerifier, cancellationToken).ConfigureAwait(false);
             var tokens = await client.GetTokensAsync(sessionToken, cancellationToken).ConfigureAwait(false);
             var user = await client.GetUserAsync(tokens, cancellationToken).ConfigureAwait(false);
             var (account, existed) = await SaveLoginAsync(user, sessionToken, cancellationToken).ConfigureAwait(false);

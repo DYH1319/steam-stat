@@ -67,7 +67,7 @@ internal sealed class AssistantService(
         var keyRequired = AssistantProviders.RequiresKey(provider);
         return new AssistantStatusDto
         {
-            Enabled = settings.Enabled == true,
+            Enabled = settings.Enabled == true && settingsStore.GetSettings().ExperimentalFeatures == true,
             Provider = provider,
             Model = settings.Model ?? string.Empty,
             EffectiveBaseUrl = BaseUrlOf(settings),
@@ -90,7 +90,7 @@ internal sealed class AssistantService(
     /// <summary>没准备好时返回状态码；准备好了返回 null。</summary>
     private string? Readiness(AssistantSettings settings, bool requireModel = true)
     {
-        if (settings.Enabled != true) return "disabled";
+        if (settings.Enabled != true || settingsStore.GetSettings().ExperimentalFeatures != true) return "disabled";
         var provider = ProviderOf(settings);
         if (AssistantProviders.RequiresKey(provider) && !keys.Has(provider)) return "noKey";
         if (requireModel && string.IsNullOrWhiteSpace(settings.Model)) return "noModel";

@@ -125,7 +125,7 @@ contextBridge.exposeInMainWorld("electron", {
   nintendoAccountUpdate: (param) => ipcRenderer.invoke("nintendo:account:update", param),
   nintendoDatasetGet: (param) => ipcRenderer.invoke("nintendo:dataset:get", param),
   nintendoDatasetRevisionGet: () => ipcRenderer.invoke("nintendo:dataset:revision:get"),
-  nintendoLoginBegin: () => ipcRenderer.invoke("nintendo:login:begin"),
+  nintendoLoginBegin: (param) => ipcRenderer.invoke("nintendo:login:begin", param),
   nintendoLoginCancel: (param) => ipcRenderer.invoke("nintendo:login:cancel", param),
   nintendoLoginComplete: (param) => ipcRenderer.invoke("nintendo:login:complete", param),
   nintendoLoginFinishedOnListener: (callback) => { const listener = (_event, data) => callback(data); ipcRenderer.on("nintendo:login:finished", listener); return () => { ipcRenderer.removeListener("nintendo:login:finished", listener); }; },

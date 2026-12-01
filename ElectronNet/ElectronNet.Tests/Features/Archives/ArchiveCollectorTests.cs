@@ -42,7 +42,7 @@ public abstract class ArchiveFixture : InsightHostFixture
         Gateway = new FakeGateway();
         Steam = new FakeSteam();
         WebStore = new WebArchiveStore(DbFactory, Paths, Clock);
-        Billing = new BillingArchive(DbFactory, Catalog, Clock);
+        Billing = new BillingArchive(DbFactory, Catalog, Gateway, Clock);
         Community = new CommunityArchive(DbFactory, Clock);
     }
 
@@ -122,7 +122,8 @@ public abstract class ArchiveFixture : InsightHostFixture
         }
 
         public Task<IReadOnlyList<NewsItem>?> GetNewsAsync(int appId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<NewsItem>?>([]);
-        public Task<IReadOnlyList<SteamStoreSearchHit>> SearchStoreAsync(string term, string language, string countryCode, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SteamStoreSearchHit>>([]);
+        public Func<string, IReadOnlyList<SteamStoreSearchHit>> StoreSearch { get; set; } = _ => [];
+        public Task<IReadOnlyList<SteamStoreSearchHit>> SearchStoreAsync(string term, string language, string countryCode, CancellationToken cancellationToken = default) => Task.FromResult(StoreSearch(term));
 
         public Func<int, SteamYearInReviewReply?> YearInReview { get; set; } = _ => new SteamYearInReviewReply("NoMatch", null);
         public List<int> AskedYears { get; } = [];
@@ -302,6 +303,35 @@ public sealed class BillingCollectorTests : ArchiveFixture
         var item = BillingArchive.Parse((await RowsAsync()).Single().Items).Single();
         item.AppId.Should().Be(620);
         item.AllocatedCents.Should().Be(3500);
+    }
+
+    [Test]
+    public async Task TheNextSyncMatchesPreviouslyUnresolvedDlcWithoutGuessingOtherItems()
+    {
+        Steam.Respond = _ => Page(First(
+            Row("1", "Leap Year: March", "¥ 30.00") +
+            Row("2", "Steam Community Market", "¥ 1.00", "Market Transaction") +
+            Row("3", "Ambiguous Game"), more: false));
+        await BillingCollector().CollectAsync(default);
+        BillingArchive.Parse((await RowsAsync())[0].Items).Single().AppId.Should().BeNull();
+
+        var searched = new List<string>();
+        Gateway.StoreSearch = term =>
+        {
+            searched.Add(term);
+            return term == "Leap Year: March"
+                ? [new(2951770, "Leap Year", null), new(3458170, "Leap Year: March", null)]
+                : [new(10, "Ambiguous Game", null), new(20, "Ambiguous Game", null)];
+        };
+
+        await BillingCollector().CollectAsync(default);
+
+        var rows = (await RowsAsync()).Select(row => BillingArchive.Parse(row.Items).Single()).ToArray();
+        rows[0].AppId.Should().Be(3458170);
+        rows[0].AllocatedCents.Should().Be(3000);
+        rows[1].AppId.Should().BeNull();
+        rows[2].AppId.Should().BeNull();
+        searched.Should().BeEquivalentTo("Leap Year: March", "Ambiguous Game");
     }
 
     [Test]

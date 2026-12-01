@@ -14,6 +14,7 @@ namespace ElectronNet.Services.Collectors;
 internal sealed class BillingArchive(
     IDbContextFactory<AppDbContext> dbContextFactory,
     IInsightCatalog catalog,
+    ISteamArchiveGateway gateway,
     TimeProvider timeProvider)
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -79,6 +80,7 @@ internal sealed class BillingArchive(
             .Select(group => new LicenseOnDay(group.First().AcquiredAt / 86400 * 86400, group.Select(row => (int)row.AppId).ToArray()))
             .ToArray();
 
+        var storeMatches = new Dictionary<string, int?>(StringComparer.Ordinal);
         var updated = 0;
         foreach (var record in records)
         {
@@ -86,7 +88,30 @@ internal sealed class BillingArchive(
             if (current.Count > 0 && current.All(item => item.AppId != null) && current.Sum(item => item.AllocatedCents) == record.TotalCents) continue;
             var day = record.Date / 86400 * 86400;
             var near = licenses.Where(license => Math.Abs(license.Day - day) <= 86400).ToArray();
-            var matched = PurchaseMatcher.Match(current.Select(item => item.Name).ToArray(), day, record.TotalCents, exact, editions, near);
+            var matched = PurchaseMatcher.Match(current.Select(item => item.Name).ToArray(), day, record.TotalCents, exact, editions, near).ToArray();
+            if (record.Kind is BillingKinds.Purchase or BillingKinds.Gift or BillingKinds.Refund)
+            {
+                for (var index = 0; index < matched.Length; index++)
+                {
+                    var item = matched[index];
+                    if (item.AppId != null) continue;
+                    // Keep the known match of a partially resolved transaction when the catalogue is unavailable.
+                    if (current[index].AppId is { } previousId)
+                    {
+                        matched[index] = item with { AppId = previousId, Source = current[index].Source };
+                        continue;
+                    }
+                    var key = PurchaseMatcher.Normalize(item.Name);
+                    if (key.Length == 0) continue;
+                    if (!storeMatches.TryGetValue(key, out var appId))
+                    {
+                        appId = await FindStoreMatchAsync(item.Name, key, cancellationToken).ConfigureAwait(false);
+                        storeMatches.Add(key, appId);
+                    }
+                    if (appId != null)
+                        matched[index] = item with { AppId = appId, Source = MatchSources.Exact };
+                }
+            }
             var value = Serialize(matched);
             if (value == record.Items) continue;
             record.Items = value;
@@ -94,6 +119,15 @@ internal sealed class BillingArchive(
         }
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return updated;
+    }
+
+    /// <summary>DLC 缺席于游戏库时，用公开商店搜索补齐。账单固定为英文，只接受唯一的同名应用。</summary>
+    private async Task<int?> FindStoreMatchAsync(string name, string normalized, CancellationToken cancellationToken)
+    {
+        var hits = await gateway.SearchStoreAsync(name, "english", "us", cancellationToken).ConfigureAwait(false);
+        var ids = hits.Where(hit => hit.AppId > 0 && PurchaseMatcher.Normalize(hit.Name) == normalized)
+            .Select(hit => hit.AppId).Distinct().Take(2).ToArray();
+        return ids.Length == 1 ? ids[0] : null;
     }
 
     public static IReadOnlyList<PurchaseItemMatch> Parse(string json)

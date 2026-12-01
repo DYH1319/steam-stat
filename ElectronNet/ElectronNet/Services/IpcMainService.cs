@@ -198,7 +198,7 @@ internal sealed class IpcMainService(
 
         // Nintendo 游玩记录（实验功能）
         HandleAsync(ipcMain, NintendoIpc.GetStatus, () => nintendo.GetStatusAsync());
-        HandleAsync(ipcMain, NintendoIpc.BeginLogin, () => nintendo.BeginLoginAsync());
+        HandleAsync(ipcMain, NintendoIpc.BeginLogin, request => nintendo.BeginLoginAsync(request.OpenWindow));
         HandleAsync(ipcMain, NintendoIpc.CompleteLogin, request => nintendo.CompleteLoginAsync(request));
         HandleAsync(ipcMain, NintendoIpc.CancelLogin, request => nintendo.CancelLoginAsync(request.LoginId));
         HandleAsync(ipcMain, NintendoIpc.UpdateAccount, request => nintendo.UpdateAccountAsync(request));
