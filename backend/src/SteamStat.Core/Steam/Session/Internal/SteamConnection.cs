@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using SteamKit2;
 using SteamKit2.Authentication;
@@ -11,8 +12,7 @@ namespace SteamStat.Core.Steam.Session.Internal;
 internal interface ISteamConnection : ISteamSession, IAsyncDisposable
 {
     bool IsConnected { get; }
-    event Action<ISteamConnection>? Disconnected;
-    event Action<ISteamConnection, Exception>? PumpFaulted;
+    Task<SteamConnectionEnd> Ended { get; }
     Task ConnectAsync(CancellationToken cancellationToken);
     Task<SteamAuthenticationResult> AuthenticateWithCredentialsAsync(
         string username,
@@ -35,6 +35,8 @@ internal interface ISteamConnection : ISteamSession, IAsyncDisposable
     Task StopAsync();
 }
 
+internal readonly record struct SteamConnectionEnd(EResult? Result = null, Exception? Fault = null);
+
 /// <summary>
 /// 登录后 CM 主动推送的许可证列表（含创建时间），用于推算游戏入库时间。
 /// </summary>
@@ -50,6 +52,7 @@ internal interface ISteamConnectionFactory
 
 internal sealed class SteamConnectionFactory : ISteamConnectionFactory
 {
+    private static readonly Lazy<(uint Id, Mutex Reservation)> ProcessLoginId = new(ReserveLoginId);
     private static int _debugLogHooked;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger _logger;
@@ -82,7 +85,23 @@ internal sealed class SteamConnectionFactory : ISteamConnectionFactory
         _logger.LogDebug(
             "Creating Steam CM connection generation {Generation} over {Transport}",
             generation, webSocket ? "WebSocket" : "TCP");
-        return new SteamConnection(configuration, generation, _loggerFactory.CreateLogger<SteamConnection>());
+        return new SteamConnection(configuration, generation, ProcessLoginId.Value.Id, _loggerFactory.CreateLogger<SteamConnection>());
+    }
+
+    // CM 只接受 32 位 LoginID。进程终身保留互斥量句柄，确保共享此系统命名空间的实例不会选中同一个值。
+    private static (uint Id, Mutex Reservation) ReserveLoginId()
+    {
+        var options = new NamedWaitHandleOptions { CurrentUserOnly = false, CurrentSessionOnly = false };
+        Span<byte> bytes = stackalloc byte[sizeof(uint)];
+        while (true)
+        {
+            RandomNumberGenerator.Fill(bytes);
+            var id = BitConverter.ToUInt32(bytes);
+            if (id == 0) continue;
+            var reservation = new Mutex(false, $"SteamStat.CmLoginId.{id:x8}", options, out var created);
+            if (created) return (id, reservation);
+            reservation.Dispose();
+        }
     }
 
     // 在 SteamKit 默认标志之外请求 RichPresence，让好友列表首次下发与后续推送都携带游戏内状态，
@@ -111,15 +130,17 @@ internal sealed class SteamConnection : ISteamConnection, ISteamLicenseHolder
     private readonly List<IDisposable> _subscriptions = [];
     private readonly ILogger<SteamConnection> _logger;
     private readonly TaskCompletionSource<bool> _connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<SteamConnectionEnd> _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Task _pumpTask;
     private Task? _stopTask;
     private bool _isConnected;
     private bool _stopping;
     private IReadOnlyList<SteamApps.LicenseListCallback.License>? _licenses;
 
-    public SteamConnection(SteamConfiguration configuration, long generation, ILogger<SteamConnection> logger)
+    public SteamConnection(SteamConfiguration configuration, long generation, uint loginId, ILogger<SteamConnection> logger)
     {
         Generation = generation;
+        LoginId = loginId;
         _logger = logger;
         Client = new SteamClient(configuration);
         Client.AddHandler(new SteamRichPresenceHandler());
@@ -133,7 +154,9 @@ internal sealed class SteamConnection : ISteamConnection, ISteamLicenseHolder
             _isConnected = true;
             _connected.TrySetResult(true);
         }));
-        _subscriptions.Add(Callbacks.Subscribe<SteamClient.DisconnectedCallback>(_ => OnDisconnected()));
+        // SteamKit 清理登录状态后套接字可能仍然打开，因此登出回调本身就结束会话。
+        _subscriptions.Add(Callbacks.Subscribe<SteamKitUser.LoggedOffCallback>(callback => End(new(Result: callback.Result))));
+        _subscriptions.Add(Callbacks.Subscribe<SteamClient.DisconnectedCallback>(_ => End(default)));
         var friends = Client.GetHandler<SteamFriends>();
         _subscriptions.Add(Callbacks.Subscribe<SteamKitUser.AccountInfoCallback>(_ =>
             friends?.SetPersonaState(_logOnPersonaState)));
@@ -149,12 +172,12 @@ internal sealed class SteamConnection : ISteamConnection, ISteamLicenseHolder
     private EPersonaState _logOnPersonaState = EPersonaState.Online;
 
     public long Generation { get; }
+    internal uint LoginId { get; }
     public IReadOnlyList<SteamApps.LicenseListCallback.License>? Licenses => Volatile.Read(ref _licenses);
     public bool IsConnected => Volatile.Read(ref _isConnected);
     public SteamClient Client { get; }
     public CallbackManager Callbacks { get; }
-    public event Action<ISteamConnection>? Disconnected;
-    public event Action<ISteamConnection, Exception>? PumpFaulted;
+    public Task<SteamConnectionEnd> Ended => _ended.Task;
 
     public async Task ConnectAsync(CancellationToken cancellationToken)
     {
@@ -214,28 +237,19 @@ internal sealed class SteamConnection : ISteamConnection, ISteamLicenseHolder
     {
         _logOnPersonaState = personaState;
         var loggedOn = new TaskCompletionSource<EResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var subscription = AddSubscription(
             Callbacks.Subscribe<SteamKitUser.LoggedOnCallback>(callback => loggedOn.TrySetResult(callback.Result)));
-        void OnConnectionLost(ISteamConnection _) => disconnected.TrySetResult();
-        Disconnected += OnConnectionLost;
-        try
+        Client.GetHandler<SteamKitUser>()?.LogOn(new SteamKitUser.LogOnDetails
         {
-            Client.GetHandler<SteamKitUser>()?.LogOn(new SteamKitUser.LogOnDetails
-            {
-                Username = accountName,
-                AccessToken = refreshToken,
-                ShouldRememberPassword = rememberPassword
-            });
-            var completed = await Task.WhenAny(loggedOn.Task, disconnected.Task)
-                .WaitAsync(OperationTimeout, cancellationToken).ConfigureAwait(false);
-            if (completed == disconnected.Task) return EResult.ServiceUnavailable;
-            return await loggedOn.Task.ConfigureAwait(false);
-        }
-        finally
-        {
-            Disconnected -= OnConnectionLost;
-        }
+            Username = accountName,
+            AccessToken = refreshToken,
+            LoginID = LoginId,
+            ShouldRememberPassword = rememberPassword
+        });
+        var completed = await Task.WhenAny(loggedOn.Task, Ended)
+            .WaitAsync(OperationTimeout, cancellationToken).ConfigureAwait(false);
+        if (completed == Ended) return (await Ended.ConfigureAwait(false)).Result ?? EResult.ServiceUnavailable;
+        return await loggedOn.Task.ConfigureAwait(false);
     }
 
     public bool SetPersonaState(EPersonaState state)
@@ -271,15 +285,11 @@ internal sealed class SteamConnection : ISteamConnection, ISteamLicenseHolder
         subscription.Dispose();
     }
 
-    private void OnDisconnected()
+    private void End(SteamConnectionEnd end)
     {
         Volatile.Write(ref _isConnected, false);
         _connected.TrySetResult(false);
-        lock (_lifecycleLock)
-        {
-            if (_stopping) return;
-        }
-        Disconnected?.Invoke(this);
+        _ended.TrySetResult(end);
     }
 
     private async Task PumpCallbacksAsync()
@@ -295,7 +305,7 @@ internal sealed class SteamConnection : ISteamConnection, ISteamLicenseHolder
         catch (Exception exception)
         {
             _logger.LogWarning(exception, "Steam callback pump failed for generation {Generation}", Generation);
-            PumpFaulted?.Invoke(this, exception);
+            End(new(Fault: exception));
         }
     }
 
@@ -314,7 +324,7 @@ internal sealed class SteamConnection : ISteamConnection, ISteamLicenseHolder
         }
         try { await _pumpCancellation.CancelAsync().ConfigureAwait(false); } catch { }
         try { Client.Disconnect(); } catch { }
-        Volatile.Write(ref _isConnected, false);
+        End(default);
         try { await _pumpTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
         catch (Exception exception) when (exception is OperationCanceledException or TimeoutException) { }
         _pumpCancellation.Dispose();
