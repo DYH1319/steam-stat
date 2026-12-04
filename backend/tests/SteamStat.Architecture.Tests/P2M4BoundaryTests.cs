@@ -23,7 +23,7 @@ public sealed class P2M4BoundaryTests
                 RepoFile("backend", "src", "SteamStat.Core", "Features"),
                 "*.cs",
                 SearchOption.AllDirectories)
-            .Append(RepoFile("ElectronNet", "ElectronNet", "Services", "SteamUserService.cs"));
+            .Append(RepoFile("backend", "src", "SteamStat.Archive", "Services", "SteamUserService.cs"));
 
         foreach (var file in files)
         {

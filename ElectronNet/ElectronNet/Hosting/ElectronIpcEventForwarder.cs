@@ -178,10 +178,3 @@ internal sealed class ElectronIpcEventForwarder(
     }
 }
 
-internal sealed record AppSettingsChanged(AppSettingsDto Settings);
-
-internal sealed record UpdaterStateChanged(UpdaterEventDto Event);
-
-internal sealed record AchievementArchiveSyncChanged(AchievementArchiveSyncStatusDto Status);
-
-internal sealed record TrayCommandIssued(TrayCommandDto Command);

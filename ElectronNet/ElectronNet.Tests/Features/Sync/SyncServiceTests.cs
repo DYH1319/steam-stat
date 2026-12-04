@@ -334,7 +334,7 @@ public sealed class SyncServiceTests
                 new FakeHttpClientFactory(),
                 deviceService,
                 new AppEnvironment(false, "en-US", false, paths, "4.2.0"),
-                new NoWindow(),
+                new NoShellLauncher(),
                 new NullEventBus(),
                 TimeProvider.System,
                 NullLogger<SyncService>.Instance) { RunAfterSetup = false };

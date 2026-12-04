@@ -116,7 +116,7 @@ public sealed class IpcContractTests
     [Test]
     public void HostToRendererEvents_ArePublishedAsTypedEventsAndForwardedCentrally()
     {
-        var userSource = File.ReadAllText(RepoFile("ElectronNet", "ElectronNet", "Services", "SteamUserService.cs"));
+        var userSource = File.ReadAllText(RepoFile("backend", "src", "SteamStat.Archive", "Services", "SteamUserService.cs"));
         var loginSource = File.ReadAllText(RepoFile("backend", "src", "SteamStat.Core", "Features", "Login", "SteamLoginService.cs"));
         var friendsSource = File.ReadAllText(RepoFile("backend", "src", "SteamStat.Core", "Features", "Friends", "SteamFriendsService.cs"));
         var updaterSource = File.ReadAllText(RepoFile("ElectronNet", "ElectronNet", "Services", "UpdateService.cs"));

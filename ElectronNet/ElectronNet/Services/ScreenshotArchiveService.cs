@@ -241,21 +241,7 @@ internal sealed class ScreenshotArchiveService(
         }
     }
 
-    internal static ScreenshotDto ToDto(ScreenshotArchive row) => new()
-    {
-        Id = row.Id,
-        AppId = (int)row.AppId,
-        SteamId = row.SteamId,
-        FileName = row.FileName,
-        FilePath = row.FilePath,
-        ThumbnailPath = row.ThumbnailPath,
-        TakenAt = row.TakenAt,
-        FileSize = row.FileSize,
-        Width = row.Width,
-        Height = row.Height,
-        Caption = row.Caption,
-        Missing = row.MissingSince != null
-    };
+    internal static ScreenshotDto ToDto(ScreenshotArchive row) => ScreenshotDtos.ToDto(row);
 
     private static string? Truncate(string? value, int length)
         => value == null ? null : value.Length <= length ? value : value[..length];

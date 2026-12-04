@@ -1,6 +1,4 @@
 using System.Security.Cryptography;
-using ElectronNET.API;
-using ElectronNET.API.Entities;
 using ElectronNet.Features.Sync;
 using ElectronNet.Hosting;
 using ElectronNet.Infrastructure;
@@ -31,7 +29,7 @@ internal sealed class SyncService(
     IHttpClientFactory httpClientFactory,
     DeviceService deviceService,
     AppEnvironment environment,
-    IMainWindowAccessor mainWindowAccessor,
+    IFolderPicker folderPicker,
     IEventBus eventBus,
     TimeProvider timeProvider,
     ILogger<SyncService> logger) : IEventHandler<UsageSessionEnded>, IDisposable
@@ -432,24 +430,7 @@ internal sealed class SyncService(
         }
     }
 
-    public async Task<string?> PickFolderAsync()
-    {
-        var snapshot = await mainWindowAccessor.GetSnapshotAsync().ConfigureAwait(false);
-        if (snapshot.Availability != MainWindowAvailability.Available || snapshot.Window == null) return null;
-        try
-        {
-            var result = await Electron.Dialog.ShowOpenDialogAsync(snapshot.Window, new OpenDialogOptions
-            {
-                Properties = [OpenDialogProperty.openDirectory, OpenDialogProperty.createDirectory]
-            }).ConfigureAwait(false);
-            return result is { Length: > 0 } ? result[0] : null;
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning(exception, "Failed to show the sync folder picker");
-            return null;
-        }
-    }
+    public Task<string?> PickFolderAsync() => folderPicker.PickFolderAsync();
 
     /// <summary>合并请求与已保存的设置：密码留空表示沿用已保存的（仅限同一后端）。</summary>
     private (SyncConfigFile Config, SyncSecrets Secrets) PrepareConnection(SyncConnectRequest request)

@@ -9,7 +9,7 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\..\ElectronNet\ElectronNet\ElectronNet.csproj" />
+        <ProjectReference Include="..\..\backend\src\SteamStat.Archive\SteamStat.Archive.csproj" />
     </ItemGroup>
 
 </Project>

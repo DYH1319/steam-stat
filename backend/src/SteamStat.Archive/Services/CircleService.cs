@@ -558,7 +558,7 @@ internal sealed class CircleService(
                 .Select(row => new { row.SteamId, row.AppId, row.Unlocked, row.ObservedAt }).ToListAsync(cancellationToken).ConfigureAwait(false))
             .GroupBy(row => row.SteamId)
             .ToDictionary(group => group.Key, group => group.GroupBy(row => row.AppId).Sum(app => app.MaxBy(row => row.ObservedAt)!.Unlocked), StringComparer.Ordinal);
-        var cards = (await ExchangeCardService.LoadCardsAsync(db, cancellationToken).ConfigureAwait(false))
+        var cards = (await ExchangeCardStore.LoadCardsAsync(db, cancellationToken).ConfigureAwait(false))
             .Where(card => !loaded.IsMine(card.SteamId))
             .Select(card => new CardNumbers(card.SteamId, card.GeneratedAt, card.Totals.Last7Minutes, card.Totals.Last30Minutes, card.Totals.LifetimeMinutes, card.Totals.PlayedGames, card.Totals.Achievements,
                 card.Games.Where(game => !loaded.Hidden.Contains(game.AppId)).ToDictionary(game => game.AppId, game => game.Minutes)))

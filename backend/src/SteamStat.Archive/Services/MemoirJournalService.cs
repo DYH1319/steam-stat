@@ -403,7 +403,7 @@ internal sealed class MemoirJournalService(
             PeriodSessions = period.Count,
             Notes = notes,
             Status = meta?.Status,
-            Screenshots = screenshots.Select(ScreenshotArchiveService.ToDto).ToList(),
+            Screenshots = screenshots.Select(ScreenshotDtos.ToDto).ToList(),
             Unlocks = unlocks.Select(row => new MemoirUnlockDto
             {
                 AppId = appId,
