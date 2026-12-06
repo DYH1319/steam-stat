@@ -235,6 +235,45 @@ public sealed class SyncServiceTests
     }
 
     [Test]
+    public async Task FriendArchive_SyncsAndMergesHandoverDuplicates()
+    {
+        var a = Track(await TestDevice.CreateAsync(Path.Combine(_root, "a"), "device-a"));
+        var b = Track(await TestDevice.CreateAsync(Path.Combine(_root, "b"), "device-b"));
+        (await a.Sync.SetupAsync(Setup(_shared, Passphrase))).Success.Should().BeTrue();
+        (await b.Sync.SetupAsync(Setup(_shared, Passphrase))).Success.Should().BeTrue();
+
+        static FriendStatusRecord Online(long at, string value = "{\"state\":1}") => new()
+        {
+            AccountName = "alice", FriendSteamId = "7656", FriendPersonaName = "Bob", ChangeType = "state", PreviousValue = "{\"state\":0}", CurrentValue = value, Timestamp = at
+        };
+
+        // 服务端（A）和桌面（B）交接采集时各记了一条「上线」，相差 30 秒；B 另外记了一条之后的变化
+        await using (var db = await a.Factory.CreateDbContextAsync())
+        {
+            db.FriendStatusRecordTable.Add(Online(1000));
+            db.FriendTrackingTable.Add(new FriendTracking { AccountName = "alice", FriendSteamId = "7656", CreatedAt = 10 });
+            await db.SaveChangesAsync();
+        }
+        await using (var db = await b.Factory.CreateDbContextAsync())
+        {
+            db.FriendStatusRecordTable.AddRange(Online(1030), Online(5000, "{\"state\":3}"));
+            await db.SaveChangesAsync();
+        }
+
+        (await a.Sync.RunAsync("test")).Should().BeNull();
+        (await b.Sync.RunAsync("test")).Should().BeNull();
+        (await a.Sync.RunAsync("test")).Should().BeNull();
+
+        foreach (var device in new[] { a, b })
+        {
+            await using var db = await device.Factory.CreateDbContextAsync();
+            (await db.FriendStatusRecordTable.OrderBy(row => row.Timestamp).Select(row => row.CurrentValue).ToListAsync())
+                .Should().Equal("{\"state\":1}", "{\"state\":3}");
+            (await db.FriendTrackingTable.SingleAsync()).FriendSteamId.Should().Be("7656");
+        }
+    }
+
+    [Test]
     public async Task Setup_RequiresAReasonablePassphraseForNewVaults()
     {
         var a = Track(await TestDevice.CreateAsync(Path.Combine(_root, "a"), "device-a"));

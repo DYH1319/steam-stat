@@ -249,13 +249,16 @@ internal sealed class ServerLinkService(
             status = _status;
             receivedAt = _statusReceivedAt;
         }
+        return IsServerCollecting(status, receivedAt, timeProvider.GetUtcNow().ToUnixTimeSeconds(), syncConfigStore.Read(), accountName);
+    }
+
+    internal static bool IsServerCollecting(Wire.ServerStatusDto? status, long receivedAt, long now, SyncConfigFile? sync, string accountName)
+    {
         if (status == null || !status.Sync.Joined) return false;
-        var sync = syncConfigStore.Read();
         if (sync?.Backend != SyncService.ServerBackend || sync.VaultId == null || sync.VaultId != status.Sync.VaultId) return false;
         var account = status.Accounts.FirstOrDefault(item => string.Equals(item.AccountName, accountName, StringComparison.OrdinalIgnoreCase));
         if (account?.LeaseExpiresAt is not { } expiresAt) return false;
-        var validUntil = receivedAt + (expiresAt - status.Now);
-        return timeProvider.GetUtcNow().ToUnixTimeSeconds() < validUntil;
+        return now < receivedAt + (expiresAt - status.Now);
     }
 
     private async Task RecomputeOwnershipAsync()

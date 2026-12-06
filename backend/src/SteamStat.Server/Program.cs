@@ -6,7 +6,9 @@ using SteamStat.Server.Api;
 using SteamStat.Server.Hosting;
 
 var options = ServerOptions.FromEnvironment(Environment.GetEnvironmentVariable, AppContext.BaseDirectory);
-Directory.CreateDirectory(options.DataDirectory);
+// 数据目录里有数据库、Steam 凭证（加密）和密钥文件：只让服务端进程的用户访问
+if (OperatingSystem.IsWindows()) Directory.CreateDirectory(options.DataDirectory);
+else Directory.CreateDirectory(options.DataDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 var environment = new AppEnvironment(options.IsDevelopment, options.Locale, isSilentStart: true, new AppPaths(options.DataDirectory), ServerStatusService.Version);
 Directory.CreateDirectory(environment.Paths.LogsDirectory);
 

@@ -15,6 +15,7 @@ internal static class ServerServiceCollectionExtensions
         services.AddSingleton(options);
         services.AddSingleton(logBuffer);
         services.AddSingleton<ServerAuthStore>();
+        services.AddSingleton<SteamStat.Server.Api.AuthFailureLimiter>();
         services.AddSingleton<ServerEventHub>();
         services.AddSingleton<ServerSyncHost>();
         services.AddSingleton<IEventHandler<SyncSegmentsWritten>>(provider => provider.GetRequiredService<ServerSyncHost>());

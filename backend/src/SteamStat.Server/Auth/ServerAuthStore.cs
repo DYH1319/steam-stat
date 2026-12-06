@@ -26,6 +26,7 @@ internal sealed class ServerAuthStore
     private const int CodeLength = 8;
     private const int MaxDevices = 64;
     private const int MaxPendingCodes = 16;
+    internal const int MinAdminTokenLength = 24;
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     private readonly ServerOptions _options;
@@ -43,6 +44,8 @@ internal sealed class ServerAuthStore
         _file = Load(options.AuthFile) ?? new AuthFile { ServerId = "srv_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)) };
         if (options.AdminToken != null)
         {
+            if (options.AdminToken.Length < MinAdminTokenLength)
+                throw new InvalidOperationException($"STEAM_STAT_SERVER_ADMIN_TOKEN must be at least {MinAdminTokenLength} characters long.");
             _adminTokenHash = Hash(options.AdminToken);
         }
         else if (_file.AdminTokenHash is { Length: > 0 } saved && File.Exists(options.AdminTokenFile))

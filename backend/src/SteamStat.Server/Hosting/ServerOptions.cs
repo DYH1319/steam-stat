@@ -8,7 +8,7 @@ namespace SteamStat.Server.Hosting;
 internal sealed record ServerOptions
 {
     public required string DataDirectory { get; init; }
-    public string Urls { get; init; } = "http://0.0.0.0:8787";
+    public string Urls { get; init; } = "http://127.0.0.1:8787";
     public string Locale { get; init; } = "en-US";
     public string? SecretKey { get; init; }
     public string? AdminToken { get; init; }
@@ -30,7 +30,8 @@ internal sealed record ServerOptions
         return new ServerOptions
         {
             DataDirectory = Path.GetFullPath(data),
-            Urls = environment("STEAM_STAT_SERVER_URLS") is { Length: > 0 } urls ? urls : "http://0.0.0.0:8787",
+            // 容器里由端口映射和反向代理把关；直接跑在机器上时默认只听本机，要给局域网用显式配置
+            Urls = environment("STEAM_STAT_SERVER_URLS") is { Length: > 0 } urls ? urls : inContainer ? "http://0.0.0.0:8787" : "http://127.0.0.1:8787",
             Locale = environment("STEAM_STAT_SERVER_LOCALE") is { Length: > 0 } locale ? locale : "en-US",
             SecretKey = environment("STEAM_STAT_SERVER_SECRET_KEY") is { Length: > 0 } key ? key : null,
             AdminToken = environment("STEAM_STAT_SERVER_ADMIN_TOKEN") is { Length: > 0 } admin ? admin : null,

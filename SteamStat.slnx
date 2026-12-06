@@ -9,6 +9,7 @@
   <Project Path="backend/tests/SteamStat.Architecture.Tests/SteamStat.Architecture.Tests.csproj" />
   <Project Path="backend/tests/SteamStat.Core.Tests/SteamStat.Core.Tests.csproj" />
   <Project Path="backend/tests/SteamStat.Platform.Linux.Tests/SteamStat.Platform.Linux.Tests.csproj" />
+  <Project Path="backend/tests/SteamStat.Server.Tests/SteamStat.Server.Tests.csproj" />
   <Project Path="ElectronNet/ElectronNet.Tests/ElectronNet.Tests.csproj" />
   <Project Path="ElectronNet/ElectronNet/ElectronNet.csproj" />
   <Project Path="tools/GenerateFakeArchive/GenerateFakeArchive.csproj" />

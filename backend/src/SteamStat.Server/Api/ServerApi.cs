@@ -1,5 +1,6 @@
 using System.Net.WebSockets;
 using System.Reflection;
+using ElectronNet.Services;
 using Microsoft.AspNetCore.Http.Features;
 using SteamStat.Core.Server;
 using SteamStat.Core.Sync;
@@ -25,8 +26,11 @@ internal static class ServerApi
     {
         var api = app.MapGroup(ServerProtocol.ApiPrefix);
         api.MapGet("/health", (ServerStatusService status) => Results.Json(status.Health(), ServerProtocol.Json));
-        api.MapPost("/pair", (ServerPairRequest request, ServerAuthStore auth) =>
-            auth.Pair(request) is { } response ? Results.Json(response, ServerProtocol.Json) : Error(StatusCodes.Status400BadRequest, "invalidCode"))
+        // 设备 ID 决定它能写哪个同步目录：不能冒用服务端自己的
+        api.MapPost("/pair", (ServerPairRequest request, ServerAuthStore auth, DeviceService devices) =>
+            !string.Equals(request.DeviceId.Trim(), devices.CurrentDeviceId, StringComparison.OrdinalIgnoreCase) && auth.Pair(request) is { } response
+                ? Results.Json(response, ServerProtocol.Json)
+                : Error(StatusCodes.Status400BadRequest, "invalidCode"))
             .RequireRateLimiting(PairPolicy);
 
         var secured = api.MapGroup(string.Empty).AddEndpointFilter(Authenticate);
@@ -136,10 +140,17 @@ internal static class ServerApi
     private static async ValueTask<object?> Authenticate(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
     {
         var context = invocation.HttpContext;
+        var address = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var failures = context.RequestServices.GetRequiredService<AuthFailureLimiter>();
+        if (failures.IsBlocked(address)) return Error(StatusCodes.Status429TooManyRequests, "tooManyAttempts");
         var header = context.Request.Headers.Authorization.ToString();
         var bearer = header.StartsWith("Bearer ", StringComparison.Ordinal) ? header["Bearer ".Length..].Trim() : null;
         var principal = context.RequestServices.GetRequiredService<ServerAuthStore>().Authenticate(bearer);
-        if (principal == null) return Error(StatusCodes.Status401Unauthorized, "unauthorized");
+        if (principal == null)
+        {
+            failures.RecordFailure(address);
+            return Error(StatusCodes.Status401Unauthorized, "unauthorized");
+        }
         context.Items[PrincipalKey] = principal;
         return await next(invocation);
     }
@@ -169,5 +180,27 @@ internal static class ServerApi
         using var buffer = new MemoryStream();
         stream.CopyTo(buffer);
         return Results.Bytes(buffer.ToArray(), contentType);
+    }
+}
+
+/// <summary>令牌猜测限流：同一地址一分钟内认证失败 20 次后，这一分钟剩下的请求直接拒绝。</summary>
+internal sealed class AuthFailureLimiter(TimeProvider timeProvider)
+{
+    private const int MaxFailures = 20;
+    private const int MaxTrackedAddresses = 4096;
+    private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Count, DateTimeOffset Since)> _failures = new();
+
+    public bool IsBlocked(string address)
+        => _failures.TryGetValue(address, out var entry) && entry.Count >= MaxFailures && timeProvider.GetUtcNow() - entry.Since < Window;
+
+    public void RecordFailure(string address)
+    {
+        var now = timeProvider.GetUtcNow();
+        if (_failures.Count >= MaxTrackedAddresses)
+        {
+            foreach (var stale in _failures.Where(item => now - item.Value.Since >= Window).Select(item => item.Key).ToList()) _failures.TryRemove(stale, out _);
+        }
+        _failures.AddOrUpdate(address, (1, now), (_, entry) => now - entry.Since >= Window ? (1, now) : (entry.Count + 1, entry.Since));
     }
 }
