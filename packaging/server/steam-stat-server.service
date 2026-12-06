@@ -1,0 +1,36 @@
+# systemd 单元（不用 Docker 时）。假设程序解压在 /opt/steam-stat-server，并以 steam-stat 用户运行：
+#   sudo useradd --system --home /var/lib/steam-stat-server --shell /usr/sbin/nologin steam-stat
+#   sudo cp steam-stat-server.service /etc/systemd/system/ && sudo systemctl enable --now steam-stat-server
+# 默认只听本机 127.0.0.1:8787，请在前面放一个 HTTPS 反向代理（Caddy / Nginx）。
+[Unit]
+Description=Steam Stat self-hosted server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=steam-stat
+Group=steam-stat
+Environment=STEAM_STAT_SERVER_DATA=/var/lib/steam-stat-server
+Environment=STEAM_STAT_SERVER_URLS=http://127.0.0.1:8787
+# 在反向代理后面时打开：
+# Environment=STEAM_STAT_SERVER_TRUST_PROXY=true
+ExecStart=/opt/steam-stat-server/SteamStat.Server
+Restart=on-failure
+RestartSec=5
+StateDirectory=steam-stat-server
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

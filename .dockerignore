@@ -1,0 +1,9 @@
+# 镜像只需要 Directory.Build.props 和 backend/src（见 packaging/server/Dockerfile）
+**/bin
+**/obj
+**/node_modules
+.git
+third_party
+ElectronNet
+tools
+docs
