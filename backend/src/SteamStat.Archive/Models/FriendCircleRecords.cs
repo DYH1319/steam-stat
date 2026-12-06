@@ -19,6 +19,9 @@ public class PresenceGroupRecord
     public string GroupKey { get; init; } = string.Empty;
 
     public long ObservedAt { get; init; }
+
+    /// <summary>多设备同步 ID（插入时由触发器生成）。</summary>
+    public string? SyncUid { get; set; }
 }
 
 /// <summary>应用登录着 Steam、能看到好友状态的时间段。算在线概率时用来当分母。</summary>
@@ -31,6 +34,9 @@ public class FriendObservationWindow
     public long StartedAt { get; init; }
 
     public long EndedAt { get; set; }
+
+    /// <summary>多设备同步 ID（插入时由触发器生成）。</summary>
+    public string? SyncUid { get; set; }
 }
 
 /// <summary>Steam Web API 给的成为好友的时间。</summary>
@@ -79,6 +85,9 @@ public class FriendAchievementProgress
     public int Total { get; init; }
 
     public long ObservedAt { get; init; }
+
+    /// <summary>多设备同步 ID（插入时由触发器生成）。</summary>
+    public string? SyncUid { get; set; }
 }
 
 /// <summary>一局游戏里和一位好友在一起的时间，由会话标签服务算出，不参与同步。</summary>

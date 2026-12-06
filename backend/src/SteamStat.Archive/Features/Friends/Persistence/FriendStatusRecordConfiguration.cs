@@ -75,5 +75,12 @@ internal sealed class FriendStatusRecordConfiguration : IEntityTypeConfiguration
             .HasColumnType(nameof(ESqliteTypeName.INTEGER))
             .HasComment("变化发生时间（Unix 时间戳，秒）")
             .IsRequired();
+
+        builder.Property(e => e.SyncUid)
+            .HasColumnName("sync_uid")
+            .HasColumnType(nameof(ESqliteTypeName.TEXT))
+            .HasComment("多设备同步 ID")
+            .HasMaxLength(32);
+        builder.HasIndex(e => e.SyncUid, "friend_status_record_sync_uid_uidx").IsUnique();
     }
 }

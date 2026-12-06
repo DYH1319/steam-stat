@@ -136,7 +136,7 @@ internal sealed class SyncConfigStore(IAppPaths appPaths, ISecretStore secretSto
     internal static SyncConfigDto ToDto(SyncConfigFile config)
         => new()
         {
-            Backend = config.Backend is "folder" or "webdav" or "s3" ? config.Backend : "folder",
+            Backend = config.Backend is "folder" or "webdav" or "s3" or ElectronNet.Services.SyncService.ServerBackend ? config.Backend : "folder",
             FolderPath = config.FolderPath,
             WebDavUrl = config.WebDavUrl,
             WebDavUser = config.WebDavUser,

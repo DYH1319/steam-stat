@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Nodes;
 using ElectronNet.Helpers;
+using ElectronNet.Features.Server;
 using ElectronNet.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -17,7 +18,8 @@ namespace ElectronNet.Services;
 public sealed class FriendStatusRecordService(
     IDbContextFactory<AppDbContext> dbContextFactory,
     TimeProvider timeProvider,
-    ILogger<FriendStatusRecordService> logger) : IFriendStatusRecorder, IRichPresenceRecorder, IDisposable
+    ILogger<FriendStatusRecordService> logger,
+    ICollectionOwnership? ownership = null) : IFriendStatusRecorder, IRichPresenceRecorder, SteamStat.Core.Events.IEventHandler<SyncChangesApplied>, IDisposable
 {
     private readonly JsonSerializerOptions _jsonOptions = new()
     {
@@ -109,6 +111,18 @@ public sealed class FriendStatusRecordService(
         }
     }
 
+    /// <summary>其他设备（或自建服务端）改了追踪名单：下次访问时重新从数据库加载。</summary>
+    public Task HandleAsync(SyncChangesApplied message, CancellationToken cancellationToken)
+    {
+        if (!message.Tables.Contains("friend_tracking")) return Task.CompletedTask;
+        lock (_trackingLock)
+        {
+            _trackedFriends.Clear();
+            _trackingLoaded = false;
+        }
+        return Task.CompletedTask;
+    }
+
     // 首次访问时从数据库加载追踪名单（调用方持有 _trackingLock）
     private void EnsureTrackingLoaded()
     {
@@ -142,6 +156,8 @@ public sealed class FriendStatusRecordService(
         FriendStatusValue? currentValue,
         CancellationToken cancellationToken = default)
     {
+        // 自建服务端在记这个账号：桌面端只看不记
+        if (!ownership.IsLocal(accountName)) return;
         var entered = false;
         try
         {
@@ -151,7 +167,8 @@ public sealed class FriendStatusRecordService(
             await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
             var lastJson = await db.FriendStatusRecordTable.AsNoTracking()
                 .Where(item => item.AccountName == accountName && item.FriendSteamId == friendSteamId && item.ChangeType == changeType)
-                .OrderByDescending(item => item.Id)
+                // 同步来的记录按到达顺序插入，Id 不再等于时间顺序
+                .OrderByDescending(item => item.Timestamp).ThenByDescending(item => item.Id)
                 .Select(item => item.CurrentValue)
                 .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             var last = ParseValue(lastJson);
@@ -244,6 +261,7 @@ public sealed class FriendStatusRecordService(
 
     public async Task<long?> RecordAsync(RichPresenceRecordEntry entry, CancellationToken cancellationToken = default)
     {
+        if (!ownership.IsLocal(entry.AccountName)) return null;
         try
         {
             var record = new RichPresenceRecord

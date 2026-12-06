@@ -38,6 +38,7 @@ internal sealed class ApplicationStartupCoordinator(
     ArchiveCollectionService archiveCollection,
     NintendoService nintendo,
     SyncService syncService,
+    ElectronNet.Features.Server.ServerLinkService serverLink,
     PublicDataService publicDataService,
     TrayService trayService,
     RendererProxySync rendererProxySync,
@@ -62,6 +63,9 @@ internal sealed class ApplicationStartupCoordinator(
 
         // 多设备同步：安装变更捕获触发器（幂等）并开始定时同步（未连接时什么都不做）
         await syncService.InitializeAsync(cancellationToken);
+
+        // 自建服务端：已配对时连上实时通道（断线自动重连；没配对时什么都不做）
+        serverLink.Start();
 
         // 公共数据层：启动 2 分钟后检查一次，之后每 6 小时检查是否需要刷新（关闭时什么都不做）
         publicDataService.StartSchedule();

@@ -38,4 +38,7 @@ public class FriendStatusRecord
     /// 变化发生的 Unix 时间戳（秒）
     /// </summary>
     public long Timestamp { get; set; }
+
+    /// <summary>多设备同步 ID（插入时由触发器生成）。</summary>
+    public string? SyncUid { get; set; }
 }

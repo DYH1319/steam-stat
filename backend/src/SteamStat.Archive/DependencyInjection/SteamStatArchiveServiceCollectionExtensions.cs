@@ -105,7 +105,14 @@ public static class SteamStatArchiveServiceCollectionExtensions
         services.AddSingleton<FriendObservationService>();
         services.AddSingleton<IEventHandler<SteamSessionReady>>(provider => provider.GetRequiredService<FriendObservationService>());
         services.AddSingleton<IEventHandler<SteamSessionEnded>>(provider => provider.GetRequiredService<FriendObservationService>());
+        services.AddSingleton<IEventHandler<ElectronNet.Features.Server.CollectionOwnershipChanged>>(provider => provider.GetRequiredService<FriendObservationService>());
+        // 自建服务端推算的会话与本机会话重叠时以本机为准（每台设备都跑，删除经同步传播）
+        services.AddSingleton<PresenceSessionReconciler>();
+        services.AddSingleton<IEventHandler<SyncChangesApplied>>(provider => provider.GetRequiredService<PresenceSessionReconciler>());
+        services.AddSingleton<IEventHandler<UsageSessionEnded>>(provider => provider.GetRequiredService<PresenceSessionReconciler>());
         services.AddSingleton<CircleService>();
+        services.AddSingleton<IEventHandler<SyncChangesApplied>>(provider => provider.GetRequiredService<CircleService>());
+        services.AddSingleton<IEventHandler<SyncChangesApplied>>(provider => provider.GetRequiredService<FriendStatusRecordService>());
         services.AddSingleton<SessionTagService>();
         services.AddSingleton<IEventHandler<UsageSessionEnded>>(provider => provider.GetRequiredService<SessionTagService>());
         services.AddSingleton<IEventHandler<AppSettingsChanged>>(provider => provider.GetRequiredService<SessionTagService>());

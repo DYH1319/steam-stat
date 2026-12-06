@@ -42,6 +42,7 @@ internal sealed class IpcMainService(
     DataExportService dataExportService,
     BackupService backupService,
     SyncService syncService,
+    ElectronNet.Features.Server.ServerLinkService serverLink,
     PublicDataService publicDataService,
     TaskProgressPublisher taskProgress,
     SteamFriendsService friendsService,
@@ -298,9 +299,9 @@ internal sealed class IpcMainService(
 
         // Steam 好友
         HandleAsync(ipcMain, SteamFriendsIpc.GetSnapshot, async () =>
-            IpcDtoMapper.ToDto(await friendsService.GetFriendsSnapshotAsync()));
+            serverLink.MergeFriends(IpcDtoMapper.ToDto(await friendsService.GetFriendsSnapshotAsync())));
         HandleAsync(ipcMain, SteamFriendsIpc.Refresh, async () =>
-            IpcDtoMapper.ToDto(await friendsService.RefreshFriendsAsync()));
+            serverLink.MergeFriends(IpcDtoMapper.ToDto(await friendsService.RefreshFriendsAsync())));
 
         // 好友状态变化记录
         HandleAsync(ipcMain, SteamFriendsIpc.StartTracking, async request =>
@@ -444,12 +445,25 @@ internal sealed class IpcMainService(
         // 多设备同步
         HandleAsync(ipcMain, SyncIpc.GetStatus, () => syncService.GetStatusAsync());
         HandleAsync(ipcMain, SyncIpc.Test, request => syncService.TestAsync(request));
-        HandleAsync(ipcMain, SyncIpc.Setup, request => syncService.SetupAsync(request));
+        HandleAsync(ipcMain, SyncIpc.Setup, request => serverLink.SetupSyncAsync(request));
         Handle(ipcMain, SyncIpc.Run, () => syncService.RunNow());
         On(ipcMain, SyncIpc.Cancel, () => syncService.Cancel());
         HandleAsync(ipcMain, SyncIpc.Disable, request => syncService.DisableAsync(request));
         HandleAsync(ipcMain, SyncIpc.ChangePassphrase, request => syncService.ChangePassphraseAsync(request));
         HandleAsync(ipcMain, SyncIpc.PickFolder, () => syncService.PickFolderAsync());
+
+        // 自建服务端
+        Handle(ipcMain, ServerIpc.GetStatus, () => serverLink.GetStatus());
+        HandleAsync(ipcMain, ServerIpc.Pair, request => serverLink.PairAsync(request));
+        HandleAsync(ipcMain, ServerIpc.Unpair, () => serverLink.UnpairAsync());
+        HandleAsync(ipcMain, ServerIpc.CreatePairingCode, () => serverLink.CreatePairingCodeAsync());
+        HandleAsync(ipcMain, ServerIpc.RemoveDevice, request => serverLink.RemoveDeviceAsync(request));
+        HandleAsync(ipcMain, ServerIpc.StartLogin, request => serverLink.StartLoginAsync(request));
+        HandleAsync(ipcMain, ServerIpc.SendLoginInput, request => serverLink.SendLoginInputAsync(request));
+        HandleAsync(ipcMain, ServerIpc.UpdateAccount, request => serverLink.UpdateAccountAsync(request));
+        HandleAsync(ipcMain, ServerIpc.RemoveAccount, request => serverLink.RemoveAccountAsync(request));
+        HandleAsync(ipcMain, ServerIpc.JoinSync, request => serverLink.JoinSyncAsync(request));
+        HandleAsync(ipcMain, ServerIpc.GetLogs, request => serverLink.GetLogsAsync(request));
 
         // 公共数据层
         Handle(ipcMain, PublicDataIpc.GetStatus, () => publicDataService.GetStatus());

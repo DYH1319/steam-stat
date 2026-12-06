@@ -32,5 +32,8 @@ internal sealed class RichPresenceRecordConfiguration : IEntityTypeConfiguration
             .HasComment("来源：push / poll").HasMaxLength(16).IsRequired();
         builder.Property(e => e.ObservedAt).HasColumnName("observed_at").HasColumnType(nameof(ESqliteTypeName.INTEGER))
             .HasComment("观测时间的 Unix 时间戳").IsRequired();
+        builder.Property(e => e.SyncUid).HasColumnName("sync_uid").HasColumnType(nameof(ESqliteTypeName.TEXT))
+            .HasComment("多设备同步 ID").HasMaxLength(32);
+        builder.HasIndex(e => e.SyncUid, "rich_presence_record_sync_uid_uidx").IsUnique();
     }
 }

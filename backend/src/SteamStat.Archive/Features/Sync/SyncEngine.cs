@@ -306,6 +306,10 @@ internal sealed class SyncEngine(string deviceId, TimeProvider timeProvider)
             case SyncApplyMode.ProfileHistory when rowId == null:
                 if (await HasNearbyProfileChangeAsync(connection, transaction, values, cancellationToken).ConfigureAwait(false)) return;
                 break;
+
+            case SyncApplyMode.FriendRecord when rowId == null:
+                if (await HasNearbyFriendRecordAsync(connection, transaction, spec.Table, values, cancellationToken).ConfigureAwait(false)) return;
+                break;
         }
 
         if (rowId != null)
@@ -326,6 +330,42 @@ internal sealed class SyncEngine(string deviceId, TimeProvider timeProvider)
             foreach (var (column, value) in values) insert.Parameters.AddWithValue($"${column}", value ?? DBNull.Value);
             await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    internal const long FriendRecordWindowSeconds = 120;
+
+    /// <summary>另一台设备在相近时间（±2 分钟）记下了同一个好友变化时不再重复插入（采集交接时两边都可能记一条）。</summary>
+    private static async Task<bool> HasNearbyFriendRecordAsync(SqliteConnection connection, SqliteTransaction transaction, string table, Dictionary<string, object?> values, CancellationToken cancellationToken)
+    {
+        var (sql, parameters) = table switch
+        {
+            "friend_status_record" => ("""
+                SELECT 1 FROM friend_status_record
+                WHERE account_name = $a AND friend_steam_id = $b AND change_type = $c AND IFNULL(current_value, '') = IFNULL($d, '')
+                  AND ABS(timestamp - $at) <= $window
+                LIMIT 1
+                """, new[] { ("$a", "account_name"), ("$b", "friend_steam_id"), ("$c", "change_type"), ("$d", "current_value"), ("$at", "timestamp") }),
+            "rich_presence_record" => ("""
+                SELECT 1 FROM rich_presence_record
+                WHERE account_name = $a AND steam_id = $b AND app_id = $c AND raw_values = $d
+                  AND ABS(observed_at - $at) <= $window
+                LIMIT 1
+                """, new[] { ("$a", "account_name"), ("$b", "steam_id"), ("$c", "app_id"), ("$d", "raw_values"), ("$at", "observed_at") }),
+            "presence_group_record" => ("""
+                SELECT 1 FROM presence_group_record
+                WHERE account_name = $a AND steam_id = $b AND kind = $c AND group_key = $d
+                  AND ABS(observed_at - $at) <= $window
+                LIMIT 1
+                """, new[] { ("$a", "account_name"), ("$b", "steam_id"), ("$c", "kind"), ("$d", "group_key"), ("$at", "observed_at") }),
+            _ => (null, [])
+        };
+        if (sql == null) return false;
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        foreach (var (name, column) in parameters) command.Parameters.AddWithValue(name, values.GetValueOrDefault(column) ?? DBNull.Value);
+        command.Parameters.AddWithValue("$window", FriendRecordWindowSeconds);
+        return await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) != null;
     }
 
     /// <summary>另一台设备在相近时间（±1 天）记下了同一次资料变化时不再重复插入。</summary>

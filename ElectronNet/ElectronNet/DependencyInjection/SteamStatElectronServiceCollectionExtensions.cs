@@ -60,6 +60,14 @@ public static class SteamStatElectronServiceCollectionExtensions
         services.AddSingleton<IElectronAutoUpdater, ElectronAutoUpdater>();
         services.AddSingleton<IShellLauncher, ElectronShellLauncher>();
         services.AddSingleton<IFolderPicker, ElectronFolderPicker>();
+        // 自建服务端（可选）：配对、实时通道、采集租约、经服务端的同步存储
+        services.AddSingleton<ElectronNet.Features.Server.ServerConnectionStore>();
+        services.AddSingleton<ElectronNet.Features.Server.ServerLinkService>();
+        services.AddSingleton<ElectronNet.Features.Server.ICollectionOwnership>(provider => provider.GetRequiredService<ElectronNet.Features.Server.ServerLinkService>());
+        services.AddSingleton<IServerSyncStorageFactory, ElectronNet.Features.Server.ServerSyncStorageFactory>();
+        services.AddSingleton<IEventHandler<ElectronNet.Features.Server.ServerLinkChanged>>(provider => provider.GetRequiredService<ElectronIpcEventForwarder>());
+        services.AddSingleton<IEventHandler<ElectronNet.Features.Server.ServerLoginProgress>>(provider => provider.GetRequiredService<ElectronIpcEventForwarder>());
+        services.AddSingleton<IEventHandler<ElectronNet.Features.Server.ServerFriendsReceived>>(provider => provider.GetRequiredService<ElectronIpcEventForwarder>());
         services.AddSingleton<IReleaseFeedClient, GitHubReleaseFeedClient>();
         services.AddSingleton<UpdateService>();
         services.AddSingleton<IUpdaterController, ElectronUpdaterController>();

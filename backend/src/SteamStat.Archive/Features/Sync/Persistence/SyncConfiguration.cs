@@ -20,6 +20,7 @@ internal sealed class SyncControlConfiguration : IEntityTypeConfiguration<SyncCo
         builder.Property(e => e.FullExportDone).Column("full_export_done", ESqliteTypeName.INTEGER, "本机全量快照是否已上传").IsRequired();
         builder.Property(e => e.LastSyncAt).Column("last_sync_at", ESqliteTypeName.INTEGER, "最近一次成功同步（Unix 秒）");
         builder.Property(e => e.LastError).Column("last_error", ESqliteTypeName.TEXT, "最近一次同步错误码").HasMaxLength(64);
+        builder.Property(e => e.SnapshotSeq).Column("snapshot_seq", ESqliteTypeName.INTEGER, "最近一份快照的最后一个段序号").IsRequired().HasDefaultValue(0L);
     }
 }
 

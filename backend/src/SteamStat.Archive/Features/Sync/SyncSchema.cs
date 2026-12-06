@@ -12,7 +12,11 @@ internal enum SyncApplyMode
     /// <summary>应用元数据：只写名称、类型、开发商等，不碰安装状态；不用空值覆盖已有值。</summary>
     AppMetadata,
     /// <summary>资料变化：同一变化可能被多台设备各记一条，相近时间（±1 天）的相同变化视为同一条。</summary>
-    ProfileHistory
+    ProfileHistory,
+    /// <summary>
+    /// 好友档案的事件：服务端和桌面端交接采集的几十秒里可能各记一条，相近时间（±2 分钟）的同一变化视为同一条。
+    /// </summary>
+    FriendRecord
 }
 
 /// <summary>
@@ -40,8 +44,10 @@ internal sealed record SyncTableSpec(
 }
 
 /// <summary>
-/// 同步范围（第十节：会话 + 成就 / 游戏库 / 资料档案，以及愿望单、账单、自己写的评测和指南、人生事件和时光胶囊、游戏规划）与变更捕获触发器。
-/// Steam 与任天堂的凭证、好友记录、别人的留言、截图索引、存档备份与本地安装状态不参与同步。
+/// 同步范围（第十节：会话 + 成就 / 游戏库 / 资料档案，以及愿望单、账单、自己写的评测和指南、人生事件和时光胶囊、游戏规划，
+/// 以及好友档案：状态变化、游戏内状态、大厅与服务器、观测窗口、追踪名单、成为好友的时间、追踪好友的游戏库与成就进度）与变更捕获触发器。
+/// 好友档案进同步是为了自建服务端：服务端 7x24 记录，各设备经同步拿到同一份档案。
+/// Steam 与任天堂的凭证、别人的留言、交换卡、一起玩（各设备自己算）、截图索引、存档备份与本地安装状态不参与同步。
 /// 触发器在运行时幂等安装（不放进 EF 迁移）：以后的迁移若重建了某张表，下次启动会自动补回。
 /// </summary>
 internal static class SyncSchema
@@ -134,6 +140,33 @@ internal static class SyncSchema
             ["steam_id", "kind", "published_file_id", "app_id", "title", "description", "author", "preview_url", "first_seen_at", "last_seen_at", "missing_since"],
             PropagateDeletes: false,
             ChangeColumns: ["title", "description", "missing_since"]),
+        // 好友档案：事件类按同步 ID 合并，追踪名单和每位好友一行的数据按自然键合并
+        new("friend_tracking", ["account_name", "friend_steam_id"],
+            ["account_name", "friend_steam_id", "created_at"],
+            PropagateDeletes: true),
+        new("friend_status_record", ["sync_uid"],
+            ["sync_uid", "account_name", "friend_steam_id", "friend_persona_name", "change_type", "previous_value", "current_value", "timestamp"],
+            PropagateDeletes: true, SyncApplyMode.FriendRecord),
+        new("rich_presence_record", ["sync_uid"],
+            ["sync_uid", "account_name", "steam_id", "is_self", "app_id", "raw_values", "display_text", "source", "observed_at"],
+            PropagateDeletes: true, SyncApplyMode.FriendRecord),
+        new("presence_group_record", ["sync_uid"],
+            ["sync_uid", "account_name", "steam_id", "is_self", "app_id", "kind", "group_key", "observed_at"],
+            PropagateDeletes: true, SyncApplyMode.FriendRecord),
+        new("friend_observation_window", ["sync_uid"],
+            ["sync_uid", "account_name", "started_at", "ended_at"],
+            PropagateDeletes: true),
+        new("friend_since", ["account_name", "friend_steam_id"],
+            ["account_name", "friend_steam_id", "friend_since", "observed_at"],
+            PropagateDeletes: false,
+            ChangeColumns: ["friend_since"]),
+        new("friend_library_item", ["steam_id", "app_id"],
+            ["steam_id", "app_id", "first_seen_at", "is_baseline", "removed_at"],
+            PropagateDeletes: false,
+            ChangeColumns: ["is_baseline", "removed_at"]),
+        new("friend_achievement_progress", ["sync_uid"],
+            ["sync_uid", "steam_id", "app_id", "unlocked", "total", "observed_at"],
+            PropagateDeletes: true),
         // Nintendo：账号（不含登录凭证和本机读取状态）、名称封面、累计值、平台期、日级时长；nintendo_credential 永远不同步
         new("nintendo_account", ["na_id"],
             ["na_id", "nickname", "icon_url", "country", "mine", "linked_at"],

@@ -22,6 +22,9 @@ public class SyncControl
     public long? LastSyncAt { get; set; }
 
     public string? LastError { get; set; }
+
+    /// <summary>本机最近一份快照的最后一个段序号（压缩只数它之后的段）。</summary>
+    public long SnapshotSeq { get; set; }
 }
 
 /// <summary>本机待上传的行变更（由 SQLite 触发器写入）。</summary>

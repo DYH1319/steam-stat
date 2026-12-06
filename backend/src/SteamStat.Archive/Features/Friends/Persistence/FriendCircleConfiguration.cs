@@ -23,6 +23,8 @@ internal sealed class PresenceGroupRecordConfiguration : IEntityTypeConfiguratio
         builder.Property(e => e.Kind).Column("kind", ESqliteTypeName.TEXT, "分组类型：lobby / server").HasMaxLength(16).IsRequired();
         builder.Property(e => e.GroupKey).Column("group_key", ESqliteTypeName.TEXT, "分组的哈希，空表示离开").HasMaxLength(32).IsRequired();
         builder.Property(e => e.ObservedAt).Column("observed_at", ESqliteTypeName.INTEGER, "观测时间（Unix 时间戳，秒）").IsRequired();
+        builder.Property(e => e.SyncUid).Column("sync_uid", ESqliteTypeName.TEXT, "多设备同步 ID").HasMaxLength(32);
+        builder.HasIndex(e => e.SyncUid, "presence_group_record_sync_uid_uidx").IsUnique();
     }
 }
 
@@ -38,6 +40,8 @@ internal sealed class FriendObservationWindowConfiguration : IEntityTypeConfigur
         builder.Property(e => e.AccountName).Column("account_name", ESqliteTypeName.TEXT, "本机账号").HasMaxLength(128).IsRequired();
         builder.Property(e => e.StartedAt).Column("started_at", ESqliteTypeName.INTEGER, "开始（Unix 时间戳，秒）").IsRequired();
         builder.Property(e => e.EndedAt).Column("ended_at", ESqliteTypeName.INTEGER, "结束或最后一次心跳（Unix 时间戳，秒）").IsRequired();
+        builder.Property(e => e.SyncUid).Column("sync_uid", ESqliteTypeName.TEXT, "多设备同步 ID").HasMaxLength(32);
+        builder.HasIndex(e => e.SyncUid, "friend_observation_window_sync_uid_uidx").IsUnique();
     }
 }
 
@@ -89,6 +93,8 @@ internal sealed class FriendAchievementProgressConfiguration : IEntityTypeConfig
         builder.Property(e => e.Unlocked).Column("unlocked", ESqliteTypeName.INTEGER, "已解锁").IsRequired();
         builder.Property(e => e.Total).Column("total", ESqliteTypeName.INTEGER, "总数").IsRequired();
         builder.Property(e => e.ObservedAt).Column("observed_at", ESqliteTypeName.INTEGER, "观测时间（Unix 时间戳，秒）").IsRequired();
+        builder.Property(e => e.SyncUid).Column("sync_uid", ESqliteTypeName.TEXT, "多设备同步 ID").HasMaxLength(32);
+        builder.HasIndex(e => e.SyncUid, "friend_achievement_progress_sync_uid_uidx").IsUnique();
     }
 }
 

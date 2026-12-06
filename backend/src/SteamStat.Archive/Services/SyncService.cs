@@ -14,13 +14,27 @@ namespace ElectronNet.Services;
 
 internal sealed record SyncProgressChanged(SyncStatusDto Status);
 
+/// <summary>本机写出了新的同步段（自建服务端据此通知其他设备立即拉取）。</summary>
+public sealed record SyncSegmentsWritten(string DeviceId, int Count);
+
+/// <summary>应用了其他设备的变更。按表通知，持有缓存的服务（追踪名单、圈子）据此刷新。</summary>
+public sealed record SyncChangesApplied(IReadOnlySet<string> Tables);
+
+/// <summary>「自建服务端」同步后端：由宿主根据配对信息创建（桌面端是 HTTP，服务端自己用本地文件夹）。</summary>
+internal interface IServerSyncStorageFactory
+{
+    /// <summary>没有配对时返回 null。</summary>
+    ISyncStorage? Create(HttpClient http);
+}
+
 /// <summary>
 /// 多设备同步（自带存储，端到端加密）。
 /// <para>远端布局：vault.json（口令包裹的主密钥）+ devices/{设备}/seg-{序号}.ssec（加密的变更段）+ devices/{设备}/info.ssec。</para>
 /// <para>
 /// 每台设备只写自己的目录，所以不需要锁或条件写入，任何「按前缀列出 / 读 / 写 / 删」的存储都能用。
 /// 一次同步先拉取（应用其他设备的新段），再推送（本机 outbox → 新段；首次或恢复后上传全量快照）。
-/// 本机段超过 <see cref="CompactThreshold"/> 个时写一份快照并删除旧段。Steam 凭证永远不参与同步。
+/// 本机在上一份快照之后的段超过 <see cref="CompactSegments"/> 个时写一份新快照并删除旧段。Steam 凭证永远不参与同步。
+/// 实时模式（后端是自建服务端，或服务端自己）：每 5 秒看一眼 outbox，有变更就推送；收到其他设备的新段通知时立即拉取。
 /// </para>
 /// </summary>
 internal sealed class SyncService(
@@ -32,13 +46,17 @@ internal sealed class SyncService(
     IFolderPicker folderPicker,
     IEventBus eventBus,
     TimeProvider timeProvider,
-    ILogger<SyncService> logger) : IEventHandler<UsageSessionEnded>, IDisposable
+    ILogger<SyncService> logger,
+    IServerSyncStorageFactory? serverStorage = null) : IEventHandler<UsageSessionEnded>, IDisposable
 {
     internal const string HttpClientName = "Sync";
     internal const int CompactThreshold = 200;
+    internal const string ServerBackend = "server";
     private const int MinPassphraseLength = 8;
     private static readonly TimeSpan InitialDelay = TimeSpan.FromSeconds(60);
-    private static readonly TimeSpan TickInterval = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(5);
+    private const int RegularTicks = 12;
+    private static readonly TimeSpan ServerBackendPushDelay = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan SessionEndDelay = TimeSpan.FromMinutes(2);
 
     private readonly SemaphoreSlim _runGate = new(1, 1);
@@ -53,9 +71,30 @@ internal sealed class SyncService(
     private Task _publishChain = Task.CompletedTask;
     private bool _publishActive;
     private bool _publishAgain;
+    private int _ticks;
+    private int _runAgain;
+    private long _lastRunEndedAt;
+    private TimeSpan? _realtimePushDelay;
 
     /// <summary>连接成功后立即在后台同步一次（测试中关闭以便按步骤驱动）。</summary>
     internal bool RunAfterSetup { get; set; } = true;
+
+    /// <summary>本机在上一份快照之后最多积累多少段（服务端推送频繁，调大）。</summary>
+    internal int CompactSegments { get; set; } = CompactThreshold;
+
+    /// <summary>服务端自己用：不看后端类型，始终按实时模式推送，变更积累 <paramref name="pushDelay"/> 后合成一段。</summary>
+    internal void EnableRealtime(TimeSpan pushDelay) => _realtimePushDelay = pushDelay;
+
+    /// <summary>尽快同步一次（其他设备写了新段）。正在同步时，这一轮结束后马上再来一轮。</summary>
+    internal void RequestRun(string trigger)
+    {
+        if (_runGate.CurrentCount == 0)
+        {
+            Interlocked.Exchange(ref _runAgain, 1);
+            return;
+        }
+        _ = RunInBackgroundAsync(trigger);
+    }
 
     /// <summary>测试用：直接替换存储后端。</summary>
     internal Func<SyncConfigFile, SyncSecrets, ISyncStorage>? StorageOverride { get; set; }
@@ -82,9 +121,21 @@ internal sealed class SyncService(
     {
         try
         {
+            var regular = Interlocked.Increment(ref _ticks) % RegularTicks == 0;
+            var pushDelay = _realtimePushDelay;
+            if (!regular && pushDelay == null && !_serverBackend) return;
             var config = configStore.Read();
+            _serverBackend = config?.Backend == ServerBackend;
             if (config == null || !config.AutoSync) return;
+            pushDelay ??= _serverBackend ? ServerBackendPushDelay : null;
             var now = timeProvider.GetUtcNow().ToUnixTimeSeconds();
+            if (pushDelay is { } delay && _runGate.CurrentCount > 0
+                && now - Interlocked.Read(ref _lastRunEndedAt) >= (long)delay.TotalSeconds && HasPendingChanges())
+            {
+                _ = RunInBackgroundAsync("realtime");
+                return;
+            }
+            if (!regular) return;
             var due = Interlocked.Read(ref _dueAt);
             var last = ReadLastSyncAt();
             if ((due > 0 && now >= due) || last == null || now - last >= config.IntervalMinutes * 60L)
@@ -105,6 +156,24 @@ internal sealed class SyncService(
         var due = timeProvider.GetUtcNow().Add(SessionEndDelay).ToUnixTimeSeconds();
         Interlocked.Exchange(ref _dueAt, due);
         return Task.CompletedTask;
+    }
+
+    private bool _serverBackend;
+
+    private bool HasPendingChanges()
+    {
+        try
+        {
+            using var connection = new SqliteConnection(SqliteConnectionStrings.Create(appPaths.DatabaseFile));
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT EXISTS (SELECT 1 FROM sync_outbox) AND (SELECT enabled FROM sync_control WHERE id = 1)";
+            return command.ExecuteScalar() is long value && value != 0;
+        }
+        catch (SqliteException)
+        {
+            return false;
+        }
     }
 
     private long? ReadLastSyncAt()
@@ -384,7 +453,7 @@ internal sealed class SyncService(
         {
             await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
             await SqliteSchema.ExecuteAsync(connection, """
-                UPDATE sync_control SET enabled = 0, applying = 0, vault_id = NULL, full_export_done = 0, last_error = NULL WHERE id = 1;
+                UPDATE sync_control SET enabled = 0, applying = 0, vault_id = NULL, full_export_done = 0, snapshot_seq = 0, last_error = NULL WHERE id = 1;
                 DELETE FROM sync_outbox;
                 DELETE FROM sync_cursor;
                 DELETE FROM sync_version;
@@ -452,7 +521,13 @@ internal sealed class SyncService(
     }
 
     private ISyncStorage CreateStorage(SyncConfigFile config, SyncSecrets secrets, HttpClient http)
-        => StorageOverride?.Invoke(config, secrets) ?? SyncConfigStore.CreateStorage(config, secrets, http);
+    {
+        if (StorageOverride?.Invoke(config, secrets) is { } overridden) return overridden;
+        if (config.Backend == ServerBackend)
+            return serverStorage?.Create(http)
+                   ?? throw new SyncStorageException(SyncStorageErrorKind.Configuration, "This device is not paired with a Steam Stat server.");
+        return SyncConfigStore.CreateStorage(config, secrets, http);
+    }
 
     #endregion
 
@@ -530,10 +605,17 @@ internal sealed class SyncService(
                 logger.LogWarning(exception, "Failed to record the sync result");
             }
             _runCancellation = null;
+            Interlocked.Exchange(ref _lastRunEndedAt, timeProvider.GetUtcNow().ToUnixTimeSeconds());
             _runGate.Release();
             SetProgress("idle", null, 0, 0);
         }
-        if (error is null or "notConfigured") logger.LogInformation("Sync finished ({Trigger})", trigger);
+        if (error is null or "notConfigured")
+        {
+            if (trigger is "realtime" or "remote") logger.LogDebug("Sync finished ({Trigger})", trigger);
+            else logger.LogInformation("Sync finished ({Trigger})", trigger);
+        }
+        if (Interlocked.Exchange(ref _runAgain, 0) == 1 && error is not ("cancelled" or "notConfigured" or "locked"))
+            _ = RunInBackgroundAsync("remote");
         return error;
     }
 
@@ -572,6 +654,7 @@ internal sealed class SyncService(
             .ToList();
         var pulled = 0;
         var blockedDevices = new HashSet<string>(StringComparer.Ordinal);
+        var appliedTables = new HashSet<string>(StringComparer.Ordinal);
         foreach (var segment in toPull)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -591,7 +674,9 @@ internal sealed class SyncService(
             }
             await engine.ApplyAsync(connection, decoded.Changes, transaction => SaveCursorAsync(connection, transaction, segment.DeviceId, segment.Seq, cancellationToken), cancellationToken)
                 .ConfigureAwait(false);
+            foreach (var change in decoded.Changes) appliedTables.Add(change.Table);
         }
+        if (appliedTables.Count > 0) await PublishQuietlyAsync(new SyncChangesApplied(appliedTables)).ConfigureAwait(false);
         await RefreshDeviceInfoAsync(connection, storage, masterKey, segments.Select(item => item.DeviceId).Where(id => id != me).Distinct(), cancellationToken).ConfigureAwait(false);
 
         // ---------------- 推送
@@ -629,7 +714,10 @@ internal sealed class SyncService(
             }
             if (!any) await WriteSegmentAsync("snapshot", []).ConfigureAwait(false);
             await SyncEngine.ClearOutboxAsync(connection, outboxAtStart, cancellationToken).ConfigureAwait(false);
-            await SqliteSchema.ExecuteAsync(connection, "UPDATE sync_control SET full_export_done = 1 WHERE id = 1", cancellationToken).ConfigureAwait(false);
+            await using var mark = connection.CreateCommand();
+            mark.CommandText = "UPDATE sync_control SET full_export_done = 1, snapshot_seq = $seq WHERE id = 1";
+            mark.Parameters.AddWithValue("$seq", seq);
+            await mark.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
         if (!control.FullExportDone) await WriteSnapshotAsync().ConfigureAwait(false);
@@ -643,7 +731,8 @@ internal sealed class SyncService(
         }
 
         // ---------------- 压缩：本机段太多时写一份快照，删除之前的段
-        if (snapshotStart == null && own.Count + written.Count > CompactThreshold)
+        var sinceSnapshot = own.Count(value => value > control.SnapshotSeq) + written.Count;
+        if (snapshotStart == null && sinceSnapshot > CompactSegments)
         {
             SetProgress("running", "compact", 0, 0);
             await WriteSnapshotAsync().ConfigureAwait(false);
@@ -667,7 +756,20 @@ internal sealed class SyncService(
         };
         await storage.PutAsync(SyncSegment.InfoKey(me), await SyncSegment.EncodeAsync(info, masterKey, cancellationToken).ConfigureAwait(false), cancellationToken)
             .ConfigureAwait(false);
+        if (written.Count > 0) await PublishQuietlyAsync(new SyncSegmentsWritten(me, written.Count)).ConfigureAwait(false);
         return blockedDevices.Count > 0 ? "newerFormat" : null;
+    }
+
+    private async Task PublishQuietlyAsync<T>(T message) where T : notnull
+    {
+        try
+        {
+            await eventBus.PublishAsync(message).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            logger.LogDebug(exception, "Failed to publish a sync notification");
+        }
     }
 
     private async Task RefreshDeviceInfoAsync(SqliteConnection connection, ISyncStorage storage, byte[] masterKey, IEnumerable<string> deviceIds, CancellationToken cancellationToken)
@@ -705,7 +807,7 @@ internal sealed class SyncService(
 
     #region 本机状态
 
-    private sealed record ControlState(bool Enabled, string? VaultId, long DeviceSeq, bool FullExportDone, long? LastSyncAt, string? LastError);
+    private sealed record ControlState(bool Enabled, string? VaultId, long DeviceSeq, bool FullExportDone, long? LastSyncAt, string? LastError, long SnapshotSeq = 0);
 
     private async Task<SqliteConnection> OpenAsync(CancellationToken cancellationToken)
     {
@@ -720,7 +822,7 @@ internal sealed class SyncService(
         await SqliteSchema.ExecuteAsync(connection,
             "INSERT OR IGNORE INTO sync_control (id, enabled, applying, device_seq, full_export_done) VALUES (1, 0, 0, 0, 0)", cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT enabled, vault_id, device_seq, full_export_done, last_sync_at, last_error FROM sync_control WHERE id = 1";
+        command.CommandText = "SELECT enabled, vault_id, device_seq, full_export_done, last_sync_at, last_error, snapshot_seq FROM sync_control WHERE id = 1";
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) return new ControlState(false, null, 0, false, null, null);
         return new ControlState(
@@ -729,7 +831,8 @@ internal sealed class SyncService(
             reader.GetInt64(2),
             reader.GetInt64(3) != 0,
             reader.IsDBNull(4) ? null : reader.GetInt64(4),
-            reader.IsDBNull(5) ? null : reader.GetString(5));
+            reader.IsDBNull(5) ? null : reader.GetString(5),
+            reader.IsDBNull(6) ? 0 : reader.GetInt64(6));
     }
 
     /// <summary>连接到（新的）保险库：清掉旧的进度与版本，本机像新设备一样先拉取再上传全量快照。</summary>
@@ -743,7 +846,7 @@ internal sealed class SyncService(
                 DELETE FROM sync_outbox;
                 DELETE FROM sync_cursor;
                 DELETE FROM sync_version;
-                UPDATE sync_control SET enabled = 1, applying = 0, vault_id = $vault, full_export_done = 0, last_error = NULL WHERE id = 1;
+                UPDATE sync_control SET enabled = 1, applying = 0, vault_id = $vault, full_export_done = 0, snapshot_seq = 0, last_error = NULL WHERE id = 1;
                 """;
             command.Parameters.AddWithValue("$vault", vaultId);
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);

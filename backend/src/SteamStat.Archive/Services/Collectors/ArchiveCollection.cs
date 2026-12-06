@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ElectronNet.Features.Server;
 using ElectronNet.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -98,8 +99,16 @@ internal sealed class ArchiveCollectionService(
     WebArchiveReparser reparser,
     IDbContextFactory<AppDbContext> dbContextFactory,
     TimeProvider timeProvider,
-    ILogger<ArchiveCollectionService> logger) : IDisposable
+    ILogger<ArchiveCollectionService> logger,
+    ISteamSessionAccessor? sessions = null,
+    ICollectionOwnership? ownership = null) : IDisposable
 {
+    /// <summary>按已登录账号经 CM / 网页采集的项。自建服务端在为全部已登录账号采集时，桌面端不跑它们（结果经同步过来）。</summary>
+    internal static readonly IReadOnlySet<string> AccountCollectorIds = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "platform", "family", "friendPlaytime", "friendSince", "wishlist", "billing", "community", "yearInReview"
+    };
+
     private static readonly TimeSpan InitialDelay = TimeSpan.FromMinutes(4);
     private static readonly TimeSpan TickInterval = TimeSpan.FromMinutes(30);
     /// <summary>失败后不等完整周期：网络抖一下不该让周更的采集再等七天。</summary>
@@ -134,8 +143,12 @@ internal sealed class ArchiveCollectionService(
         if (!await _gate.WaitAsync(0, cancellationToken).ConfigureAwait(false)) return;
         try
         {
+            var deferAccountCollectors = sessions != null && ownership != null
+                && sessions.GetLoggedInUsers() is { Count: > 0 } loggedIn
+                && loggedIn.All(account => !ownership.IsLocalCollector(account));
             foreach (var collector in _collectors)
             {
+                if (deferAccountCollectors && AccountCollectorIds.Contains(collector.Id)) continue;
                 if (await IsDueAsync(collector, cancellationToken).ConfigureAwait(false))
                     await RunOneAsync(collector, cancellationToken).ConfigureAwait(false);
             }

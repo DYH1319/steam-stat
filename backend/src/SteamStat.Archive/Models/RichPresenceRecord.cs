@@ -27,4 +27,7 @@ public class RichPresenceRecord
     public string Source { get; init; } = "push";
 
     public long ObservedAt { get; init; }
+
+    /// <summary>多设备同步 ID（插入时由触发器生成）。</summary>
+    public string? SyncUid { get; set; }
 }

@@ -32,7 +32,7 @@ internal sealed class CircleService(
     IAppNameResolver appNames,
     ISettingsStore settingsStore,
     TimeProvider timeProvider,
-    ILogger<CircleService> logger)
+    ILogger<CircleService> logger) : SteamStat.Core.Events.IEventHandler<SyncChangesApplied>
 {
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan LibraryCacheLifetime = TimeSpan.FromMinutes(10);
@@ -73,6 +73,14 @@ internal sealed class CircleService(
 
     /// <summary>好友追踪变了、交换卡导入了：下次重新读。</summary>
     public void Invalidate() => _cached = null;
+
+    /// <summary>同步带来了好友档案或会话的变化：缓存作废。</summary>
+    public Task HandleAsync(SyncChangesApplied message, CancellationToken cancellationToken)
+    {
+        if (message.Tables.Any(table => table.StartsWith("friend_", StringComparison.Ordinal) || table is "use_app_record" or "presence_group_record" or "rich_presence_record"))
+            Invalidate();
+        return Task.CompletedTask;
+    }
 
     private IReadOnlyList<string>? ScopeIds(IReadOnlyList<string>? steamIds)
     {
