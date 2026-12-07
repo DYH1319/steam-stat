@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+    <!--
+      自建服务端：7x24 保持 Steam CM 在线、记录好友与在线状态，同时充当端到端加密同步的存储和实时通道。
+      只引用共用数据层（SteamStat.Archive）和 Core，不依赖 Electron，也不包含渲染层代码。
+    -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <NoWarn>CA1416</NoWarn>
+        <AssemblyName>SteamStat.Server</AssemblyName>
+        <RootNamespace>SteamStat.Server</RootNamespace>
+        <Version>6.0.0-beta.3</Version>
+        <InvariantGlobalization>false</InvariantGlobalization>
+        <!-- SDK 10.0.112 还没有 ASP.NET Core 的程序集裁剪数据（NETSDK1226），服务端不做裁剪，关掉这个检查 -->
+        <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
+        <ServerGarbageCollection>false</ServerGarbageCollection>
+        <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\SteamStat.Archive\SteamStat.Archive.csproj" />
+        <ProjectReference Include="..\SteamStat.Contracts\SteamStat.Contracts.csproj" />
+        <ProjectReference Include="..\SteamStat.Core\SteamStat.Core.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <EmbeddedResource Include="wwwroot\**" LogicalName="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" />
+        <Content Remove="wwwroot\**" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="SteamStat.Server.Tests" />
+    </ItemGroup>
+
+</Project>

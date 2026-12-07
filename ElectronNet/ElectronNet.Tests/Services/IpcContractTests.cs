@@ -11,10 +11,10 @@ public sealed class IpcContractTests
     [Test]
     public void Catalog_ContainsEveryExistingEndpointWithUniqueNamesAndDirections()
     {
-        IpcCatalog.All.Should().HaveCount(282);
-        IpcCatalog.All.Count(endpoint => endpoint.Direction == IpcDirection.Invoke).Should().Be(244);
+        IpcCatalog.All.Should().HaveCount(295);
+        IpcCatalog.All.Count(endpoint => endpoint.Direction == IpcDirection.Invoke).Should().Be(255);
         IpcCatalog.All.Count(endpoint => endpoint.Direction == IpcDirection.Send).Should().Be(22);
-        IpcCatalog.All.Count(endpoint => endpoint.Direction == IpcDirection.HostToRendererEvent).Should().Be(16);
+        IpcCatalog.All.Count(endpoint => endpoint.Direction == IpcDirection.HostToRendererEvent).Should().Be(18);
         IpcCatalog.All.Select(endpoint => endpoint.ApiMethod).Should().OnlyHaveUniqueItems();
         IpcCatalog.All.Select(endpoint => (endpoint.Channel, endpoint.Direction)).Should().OnlyHaveUniqueItems();
         IpcCatalog.All.Where(endpoint => endpoint.Direction == IpcDirection.HostToRendererEvent)
@@ -116,7 +116,7 @@ public sealed class IpcContractTests
     [Test]
     public void HostToRendererEvents_ArePublishedAsTypedEventsAndForwardedCentrally()
     {
-        var userSource = File.ReadAllText(RepoFile("ElectronNet", "ElectronNet", "Services", "SteamUserService.cs"));
+        var userSource = File.ReadAllText(RepoFile("backend", "src", "SteamStat.Archive", "Services", "SteamUserService.cs"));
         var loginSource = File.ReadAllText(RepoFile("backend", "src", "SteamStat.Core", "Features", "Login", "SteamLoginService.cs"));
         var friendsSource = File.ReadAllText(RepoFile("backend", "src", "SteamStat.Core", "Features", "Friends", "SteamFriendsService.cs"));
         var updaterSource = File.ReadAllText(RepoFile("ElectronNet", "ElectronNet", "Services", "UpdateService.cs"));

@@ -37,10 +37,15 @@ public sealed record NintendoStatusDto
     public required IReadOnlyList<NintendoAccountDto> Accounts { get; init; }
 }
 
+public sealed record NintendoLoginBeginRequest
+{
+    public required bool OpenWindow { get; init; }
+}
+
 public sealed record NintendoLoginBeginDto
 {
     public required string LoginId { get; init; }
-    /// <summary>登录地址，登录窗口打不开或截不到回调时让用户在浏览器里打开。</summary>
+    /// <summary>让用户在外部浏览器打开的登录地址。</summary>
     public required string Url { get; init; }
     /// <summary>应用内登录窗口是否已经打开。</summary>
     public required bool WindowOpened { get; init; }
@@ -49,7 +54,7 @@ public sealed record NintendoLoginBeginDto
 public sealed record NintendoLoginCompleteRequest
 {
     [IpcMaxLength(64)] public required string LoginId { get; init; }
-    /// <summary>用户复制的「选择此人」链接（npf…://auth#session_token_code=…）。</summary>
+    /// <summary>用户复制的「选择此人」链接，或外部登录时单独粘贴的 session_token_code。</summary>
     [IpcMaxLength(8192)] public required string CallbackUrl { get; init; }
 }
 

@@ -153,12 +153,13 @@ public sealed class SteamSessionManager : ISteamSessionManager, ISteamSessionAcc
                 if (result != EResult.OK)
                 {
                     await connection.StopAsync().ConfigureAwait(false);
+                    var errorCode = IsSessionReplaced(result) ? SessionReplacedCode : result.ToString();
                     await TransitionAsync(runtime, hadCurrentSession
                         ? SteamSessionState.Ready
                         : _reconnectPolicy.IsTerminal(result)
                             ? SteamSessionState.ReauthenticationRequired
-                            : SteamSessionState.Failed, result.ToString()).ConfigureAwait(false);
-                    return new SteamSessionStartResult(false, result.ToString());
+                            : SteamSessionState.Failed, errorCode).ConfigureAwait(false);
+                    return new SteamSessionStartResult(false, errorCode);
                 }
                 _credentialStore.RememberForSession(accountName, refreshToken, guardData);
                 await InstallAsync(runtime, connection, false).ConfigureAwait(false);
@@ -302,6 +303,7 @@ public sealed class SteamSessionManager : ISteamSessionManager, ISteamSessionAcc
             runtime.Lifetime.Cancel();
             runtime.Lifetime.Dispose();
             runtime.Lifetime = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
+            runtime.ReconnectTask = null;
             runtime.Current = connection;
             runtime.Generation = connection.Generation;
             runtime.UserLogout = false;
@@ -312,9 +314,8 @@ public sealed class SteamSessionManager : ISteamSessionManager, ISteamSessionAcc
                 runtime.QuickDrops = 0;
             }
             runtime.InstalledAt = _timeProvider.GetTimestamp();
-            connection.Disconnected += OnDisconnected;
-            connection.PumpFaulted += OnPumpFaulted;
         }
+        TrackBackground(ObserveConnectionEndAsync(runtime, connection));
         if (previous != null && !ReferenceEquals(previous, connection)) await previous.StopAsync().ConfigureAwait(false);
         await TransitionAsync(runtime, SteamSessionState.Ready).ConfigureAwait(false);
         if (!reconnected) return;
@@ -324,17 +325,23 @@ public sealed class SteamSessionManager : ISteamSessionManager, ISteamSessionAcc
         await _eventBus.PublishAsync(new SteamSessionReady(runtime.AccountName)).ConfigureAwait(false);
     }
 
-    private void OnDisconnected(ISteamConnection connection)
-        => TrackBackground(HandleUnexpectedEndAsync(connection, null));
-
-    private void OnPumpFaulted(ISteamConnection connection, Exception exception)
-        => TrackBackground(HandleUnexpectedEndAsync(connection, exception));
-
-    private async Task HandleUnexpectedEndAsync(ISteamConnection connection, Exception? fault)
+    private async Task ObserveConnectionEndAsync(AccountRuntime runtime, ISteamConnection connection)
     {
-        var pair = _accounts.FirstOrDefault(candidate => ReferenceEquals(GetCurrent(candidate.Value), connection));
-        if (pair.Value == null) return;
-        var runtime = pair.Value;
+        var end = await connection.Ended.ConfigureAwait(false);
+        // 等待当前登录命令完成，避免在发布 Ready 或切换连接时处理已退役的会话。
+        await runtime.CommandGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await HandleUnexpectedEndAsync(runtime, connection, end).ConfigureAwait(false);
+        }
+        finally
+        {
+            runtime.CommandGate.Release();
+        }
+    }
+
+    private async Task HandleUnexpectedEndAsync(AccountRuntime runtime, ISteamConnection connection, SteamConnectionEnd end)
+    {
         bool unstable;
         lock (runtime.Sync)
         {
@@ -351,13 +358,19 @@ public sealed class SteamSessionManager : ISteamSessionManager, ISteamSessionAcc
             }
             unstable = runtime.QuickDrops >= _reconnectPolicy.MaxQuickDrops;
         }
-        connection.Disconnected -= OnDisconnected;
-        connection.PumpFaulted -= OnPumpFaulted;
         await connection.StopAsync().ConfigureAwait(false);
-        if (fault != null) _logger.LogWarning(fault, "Steam session callback pump ended for {AccountName}", runtime.AccountName);
-        await TransitionAsync(runtime, SteamSessionState.Disconnected, fault == null ? null : "callback_pump_failed").ConfigureAwait(false);
+        if (end.Fault != null) _logger.LogWarning(end.Fault, "Steam session callback pump ended for {AccountName}", runtime.AccountName);
+        if (end.Result is { } result) _logger.LogInformation("Steam logged off {AccountName} with {Result}", runtime.AccountName, result);
+        await TransitionAsync(runtime, SteamSessionState.Disconnected,
+            end.Fault == null ? end.Result?.ToString() : "callback_pump_failed").ConfigureAwait(false);
         await _eventBus.PublishAsync(new SteamSessionDisconnected(runtime.AccountName)).ConfigureAwait(false);
         await _eventBus.PublishAsync(new SteamSessionEnded(runtime.AccountName)).ConfigureAwait(false);
+        if (IsSessionReplaced(end.Result))
+        {
+            await TransitionAsync(runtime, SteamSessionState.Failed, SessionReplacedCode).ConfigureAwait(false);
+            await PublishReconnectFailedAsync(runtime.AccountName, SessionReplacedCode).ConfigureAwait(false);
+            return;
+        }
         await _eventBus.PublishAsync(new SteamLoginProgressChanged(
             "userDisconnected", new SteamLoginProgressData(AccountName: runtime.AccountName))).ConfigureAwait(false);
         await TransitionAsync(runtime, SteamSessionState.ReconnectWaiting).ConfigureAwait(false);
@@ -375,6 +388,10 @@ public sealed class SteamSessionManager : ISteamSessionManager, ISteamSessionAcc
 
     /// <summary>登录成功后反复被马上断开（多半是同一账号在别处用同样的方式登录）。</summary>
     internal const string SessionUnstableCode = "sessionUnstable";
+    internal const string SessionReplacedCode = "sessionReplaced";
+
+    private static bool IsSessionReplaced(EResult? result)
+        => result is EResult.LogonSessionReplaced or EResult.LoggedInElsewhere or EResult.AlreadyLoggedInElsewhere;
 
     private void StartReconnect(AccountRuntime runtime)
     {
@@ -466,6 +483,12 @@ public sealed class SteamSessionManager : ISteamSessionManager, ISteamSessionAcc
                             return;
                         }
                         await connection.StopAsync().ConfigureAwait(false);
+                        if (IsSessionReplaced(result))
+                        {
+                            await TransitionAsync(runtime, SteamSessionState.Failed, SessionReplacedCode).ConfigureAwait(false);
+                            await PublishReconnectFailedAsync(runtime.AccountName, SessionReplacedCode).ConfigureAwait(false);
+                            return;
+                        }
                         if (_reconnectPolicy.IsTerminal(result))
                         {
                             await TransitionAsync(runtime, SteamSessionState.ReauthenticationRequired, result.ToString()).ConfigureAwait(false);

@@ -279,7 +279,7 @@ public class AccountSettings
 }
 
 /// <summary>
-/// Nintendo 游玩记录（实验功能）。用的是任天堂没有公开的接口，默认关闭，第一次打开要先看过风险说明。
+/// Nintendo 游玩记录。用的是任天堂没有公开的接口，默认关闭，第一次打开要先看过风险说明。
 /// 任天堂账号的 session token 不在这里，在数据库的 nintendo_credential 表里（经 ISecretStore 加密）。
 /// </summary>
 public class NintendoSettings

@@ -1,12 +1,15 @@
 <Solution>
+  <Project Path="backend/src/SteamStat.Archive/SteamStat.Archive.csproj" />
   <Project Path="backend/src/SteamStat.Cli/SteamStat.Cli.csproj" />
   <Project Path="backend/src/SteamStat.Contracts/SteamStat.Contracts.csproj" />
   <Project Path="backend/src/SteamStat.Core/SteamStat.Core.csproj" />
   <Project Path="backend/src/SteamStat.Platform.Linux/SteamStat.Platform.Linux.csproj" />
   <Project Path="backend/src/SteamStat.Platform.Windows/SteamStat.Platform.Windows.csproj" />
+  <Project Path="backend/src/SteamStat.Server/SteamStat.Server.csproj" />
   <Project Path="backend/tests/SteamStat.Architecture.Tests/SteamStat.Architecture.Tests.csproj" />
   <Project Path="backend/tests/SteamStat.Core.Tests/SteamStat.Core.Tests.csproj" />
   <Project Path="backend/tests/SteamStat.Platform.Linux.Tests/SteamStat.Platform.Linux.Tests.csproj" />
+  <Project Path="backend/tests/SteamStat.Server.Tests/SteamStat.Server.Tests.csproj" />
   <Project Path="ElectronNet/ElectronNet.Tests/ElectronNet.Tests.csproj" />
   <Project Path="ElectronNet/ElectronNet/ElectronNet.csproj" />
   <Project Path="tools/GenerateFakeArchive/GenerateFakeArchive.csproj" />

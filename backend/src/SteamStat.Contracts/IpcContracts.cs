@@ -527,7 +527,7 @@ public static class NintendoIpc
 {
     public static readonly IpcInvoke<IpcNoRequest, NintendoStatusDto> GetStatus =
         new("nintendo:status:get", "nintendoStatusGet");
-    public static readonly IpcInvoke<IpcNoRequest, NintendoLoginBeginDto> BeginLogin =
+    public static readonly IpcInvoke<NintendoLoginBeginRequest, NintendoLoginBeginDto> BeginLogin =
         new("nintendo:login:begin", "nintendoLoginBegin");
     public static readonly IpcInvoke<NintendoLoginCompleteRequest, NintendoLoginResultDto> CompleteLogin =
         new("nintendo:login:complete", "nintendoLoginComplete");
@@ -762,6 +762,27 @@ public static class SyncIpc
         new("sync:folder:pick", "syncFolderPick", IsResponseNullable: true);
     public static readonly IpcHostEvent<SyncStatusDto> Progress =
         new("sync:progress", "syncProgressOnListener", "syncProgressRemoveListener");
+}
+
+/// <summary>自建服务端：配对、状态、在服务端登录 Steam、加入同步、查看日志。</summary>
+public static class ServerIpc
+{
+    public static readonly IpcInvoke<IpcNoRequest, ServerLinkStatusDto> GetStatus = new("server:status:get", "serverStatusGet");
+    public static readonly IpcInvoke<ServerPairRequest, ServerOperationResultDto> Pair = new("server:pair", "serverPair");
+    public static readonly IpcInvoke<IpcNoRequest, bool> Unpair = new("server:unpair", "serverUnpair");
+    public static readonly IpcInvoke<IpcNoRequest, ServerPairingCodeDto> CreatePairingCode =
+        new("server:pairingCode:create", "serverPairingCodeCreate");
+    public static readonly IpcInvoke<ServerDeviceRemoveRequest, bool> RemoveDevice = new("server:device:remove", "serverDeviceRemove");
+    public static readonly IpcInvoke<ServerLoginStartRequest, ServerOperationResultDto> StartLogin = new("server:login:start", "serverLoginStart");
+    public static readonly IpcInvoke<ServerLoginInputRequest, bool> SendLoginInput = new("server:login:input", "serverLoginInput");
+    public static readonly IpcInvoke<ServerAccountUpdateRequest, bool> UpdateAccount = new("server:account:update", "serverAccountUpdate");
+    public static readonly IpcInvoke<AccountNameRequest, bool> RemoveAccount = new("server:account:remove", "serverAccountRemove");
+    public static readonly IpcInvoke<ServerSyncJoinRequest, ServerOperationResultDto> JoinSync = new("server:sync:join", "serverSyncJoin");
+    public static readonly IpcInvoke<ServerLogsRequest, ServerLogsDto> GetLogs = new("server:logs:get", "serverLogsGet");
+    public static readonly IpcHostEvent<ServerLinkStatusDto> StatusChanged =
+        new("server:status", "serverStatusOnListener", "serverStatusRemoveListener");
+    public static readonly IpcHostEvent<SteamLoginEventDto> LoginEvent =
+        new("server:login:event", "serverLoginEventOnListener", "serverLoginEventRemoveListener");
 }
 
 /// <summary>渲染层发起的长任务的进度（库同步、截图索引、备份等），由 kind 区分。</summary>
@@ -1105,6 +1126,19 @@ public static class IpcCatalog
         SyncIpc.ChangePassphrase,
         SyncIpc.PickFolder,
         SyncIpc.Progress,
+        ServerIpc.GetStatus,
+        ServerIpc.Pair,
+        ServerIpc.Unpair,
+        ServerIpc.CreatePairingCode,
+        ServerIpc.RemoveDevice,
+        ServerIpc.StartLogin,
+        ServerIpc.SendLoginInput,
+        ServerIpc.UpdateAccount,
+        ServerIpc.RemoveAccount,
+        ServerIpc.JoinSync,
+        ServerIpc.GetLogs,
+        ServerIpc.StatusChanged,
+        ServerIpc.LoginEvent,
         TaskIpc.Progress,
         PublicDataIpc.GetStatus,
         PublicDataIpc.Refresh,

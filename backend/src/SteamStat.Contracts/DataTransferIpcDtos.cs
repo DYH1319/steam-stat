@@ -153,8 +153,8 @@ public sealed record AppRelaunchResultDto
 
 public sealed record SyncConfigDto
 {
-    /// <summary>folder | webdav | s3（cloud = 官方托管云，尚未推出）。</summary>
-    [IpcStringValues("folder", "webdav", "s3")] public required string Backend { get; init; }
+    /// <summary>folder | webdav | s3 | server（已配对的自建服务端；cloud = 官方托管云，尚未推出）。</summary>
+    [IpcStringValues("folder", "webdav", "s3", "server")] public required string Backend { get; init; }
     [IpcOptional, IpcMaxLength(1024)] public string? FolderPath { get; init; }
     [IpcOptional, IpcMaxLength(2048)] public string? WebDavUrl { get; init; }
     [IpcOptional, IpcMaxLength(256)] public string? WebDavUser { get; init; }

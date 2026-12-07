@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using SteamKit2;
+using SteamKit2.Internal;
 using SteamStat.Core.Events;
 using SteamStat.Core.Features.Login;
 using SteamStat.Core.Platform;
@@ -127,7 +128,7 @@ public sealed class SteamSessionManagerTests
         await manager.StartSessionAsync("alice", "new-token", null, true);
         var eventsBeforeLateDisconnect = fixture.Events.Count;
 
-        oldAlice.RaiseDisconnected();
+        oldAlice.RaiseDisconnected(EResult.LogonSessionReplaced);
         await Task.Delay(30);
 
         manager.GetLoggedInUsers().Should().BeEquivalentTo("alice", "bob");
@@ -200,16 +201,84 @@ public sealed class SteamSessionManagerTests
     public async Task ConnectionStop_ReturnsOneTaskAndPumpCancellationIsNotFault()
     {
         var connection = new SteamConnection(
-            SteamConfiguration.Create(_ => { }), 1, NullLogger<SteamConnection>.Instance);
-        var faults = 0;
-        connection.PumpFaulted += (_, _) => faults++;
+            SteamConfiguration.Create(_ => { }), 1, 42, NullLogger<SteamConnection>.Instance);
 
         var first = connection.StopAsync();
         var second = connection.StopAsync();
 
         first.Should().BeSameAs(second);
         await first;
-        faults.Should().Be(0);
+        (await connection.Ended).Should().Be(default(SteamConnectionEnd));
+    }
+
+    [Test]
+    public async Task ConnectionFactory_ReusesReservedLoginIdAcrossConnectionGenerations()
+    {
+        var factory = new SteamConnectionFactory(NullLoggerFactory.Instance);
+        await using var first = (SteamConnection)factory.Create(1);
+        await using var reconnect = (SteamConnection)factory.Create(2);
+        await using var anotherFactory = (SteamConnection)new SteamConnectionFactory(NullLoggerFactory.Instance).Create(1);
+
+        first.LoginId.Should().NotBe(0);
+        reconnect.LoginId.Should().Be(first.LoginId);
+        anotherFactory.LoginId.Should().Be(first.LoginId);
+        var options = new NamedWaitHandleOptions { CurrentUserOnly = false, CurrentSessionOnly = false };
+        using var reservation = new Mutex(false, $"SteamStat.CmLoginId.{first.LoginId:x8}", options, out var created);
+        created.Should().BeFalse();
+    }
+
+    [Test]
+    public async Task SteamLoggedOffCallback_EndsConnectionWithResultBeforeSocketDisconnect()
+    {
+        await using var connection = new SteamConnection(
+            SteamConfiguration.Create(_ => { }), 1, 42, NullLogger<SteamConnection>.Instance);
+        var message = new ClientMsgProtobuf<CMsgClientLoggedOff>(EMsg.ClientLoggedOff);
+        message.Body.eresult = (int)EResult.LogonSessionReplaced;
+        connection.Client.GetHandler<SteamUser>()!.HandleMsg(
+            new PacketClientMsgProtobuf(EMsg.ClientLoggedOff, message.Serialize()));
+
+        (await connection.Ended.WaitAsync(TimeSpan.FromSeconds(2))).Result.Should().Be(EResult.LogonSessionReplaced);
+    }
+
+    [TestCase(EResult.LogonSessionReplaced)]
+    [TestCase(EResult.LoggedInElsewhere)]
+    [TestCase(EResult.AlreadyLoggedInElsewhere)]
+    public async Task SessionReplaced_StopsAutoReconnectUntilManualLogin(EResult result)
+    {
+        var fixture = new ManagerFixture();
+        await using var manager = fixture.CreateManager();
+        await manager.StartSessionAsync("alice", "token", null, true);
+
+        var connection = fixture.Factory.Created[0];
+        connection.RaiseDisconnected(result);
+        connection.RaiseDisconnected();
+        await WaitUntilAsync(() => fixture.Events.OfType<SteamLoginProgressChanged>()
+            .Any(progress => progress.Type == "reconnectFailed"));
+
+        manager.GetSessionStatuses().Single().State.Should().Be(SteamSessionState.Failed);
+        manager.GetSessionStatuses().Single().ErrorCode.Should().Be(SteamSessionManager.SessionReplacedCode);
+        fixture.Events.OfType<SteamSessionEnded>().Should().ContainSingle();
+        fixture.Events.OfType<SteamLoginProgressChanged>().Single().Data!.ErrorCode.Should().Be(SteamSessionManager.SessionReplacedCode);
+        fixture.Factory.Created.Should().ContainSingle();
+
+        (await manager.StartSessionAsync("alice", "token", null, true)).Success.Should().BeTrue();
+        manager.GetSessionStatuses().Single().State.Should().Be(SteamSessionState.Ready);
+    }
+
+    [Test]
+    public async Task ReconnectRejectedAsReplaced_StopsAfterTheFirstAttempt()
+    {
+        var fixture = new ManagerFixture(EResult.OK, EResult.LogonSessionReplaced, EResult.OK);
+        await using var manager = fixture.CreateManager();
+        await manager.StartSessionAsync("alice", "token", null, true);
+
+        fixture.Factory.Created[0].RaiseDisconnected();
+        await WaitUntilAsync(() => fixture.Events.OfType<SteamLoginProgressChanged>()
+            .Any(progress => progress.Type == "reconnectFailed"));
+
+        manager.GetSessionStatuses().Single().ErrorCode.Should().Be(SteamSessionManager.SessionReplacedCode);
+        fixture.Factory.Created.Should().HaveCount(2);
+        fixture.Events.OfType<SteamSessionReconnected>().Should().BeEmpty();
     }
 
     [Test]
@@ -313,6 +382,8 @@ public sealed class SteamSessionManagerTests
 
     private sealed class FakeConnection(long generation, EResult result) : ISteamConnection
     {
+        private readonly TaskCompletionSource<SteamConnectionEnd> _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public long Generation { get; } = generation;
         public bool IsConnected { get; private set; }
         public SteamClient Client { get; } = new();
@@ -320,8 +391,7 @@ public sealed class SteamSessionManagerTests
         public int LogOnCalls { get; private set; }
         public EPersonaState? LogOnPersonaState { get; private set; }
         public int StopCalls { get; private set; }
-        public event Action<ISteamConnection>? Disconnected;
-        public event Action<ISteamConnection, Exception>? PumpFaulted;
+        public Task<SteamConnectionEnd> Ended => _ended.Task;
 
         public Task ConnectAsync(CancellationToken cancellationToken)
         {
@@ -351,13 +421,13 @@ public sealed class SteamSessionManagerTests
         }
 
         public bool SetPersonaState(EPersonaState state) => true;
-        public void RaiseDisconnected() => Disconnected?.Invoke(this);
-        public void RaisePumpFault(Exception exception) => PumpFaulted?.Invoke(this, exception);
+        public void RaiseDisconnected(EResult? reason = null) => _ended.TrySetResult(new(Result: reason));
 
         public Task StopAsync()
         {
             StopCalls++;
             IsConnected = false;
+            _ended.TrySetResult(default);
             return Task.CompletedTask;
         }
 

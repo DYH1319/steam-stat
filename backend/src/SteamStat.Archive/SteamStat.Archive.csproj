@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+      共用数据层：EF 模型与迁移、档案记录器、采集器、同步引擎、语义视图。
+      桌面 Host（ElectronNet/ElectronNet）与自建服务端（SteamStat.Server）都引用它；不允许依赖 Electron。
+      命名空间沿用 ElectronNet.*（从 Host 拆出时保留，避免迁移与反射名变化）。
+    -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <NoWarn>CA1416</NoWarn>
+        <RootNamespace>ElectronNet</RootNamespace>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.2">
+            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+            <PrivateAssets>all</PrivateAssets>
+        </PackageReference>
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.2" />
+        <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.2" />
+        <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
+        <PackageReference Include="SteamKit2" Version="3.4.0" />
+        <PackageReference Include="ValveKeyValue" Version="0.20.0.417" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\SteamStat.Contracts\SteamStat.Contracts.csproj" />
+        <ProjectReference Include="..\SteamStat.Core\SteamStat.Core.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Steam Stat" />
+        <InternalsVisibleTo Include="SteamStat.Server" />
+        <InternalsVisibleTo Include="ElectronNet.Tests" />
+        <InternalsVisibleTo Include="SteamStat.Server.Tests" />
+    </ItemGroup>
+
+</Project>

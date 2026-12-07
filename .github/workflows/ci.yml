@@ -105,3 +105,23 @@ jobs:
 
       - name: Test
         run: dotnet test SteamStat.slnx -c Debug --no-build -p:ElectronSkipExecCommands=true --logger "console;verbosity=normal"
+
+  server-image:
+    name: Self-hosted server image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -f packaging/server/Dockerfile -t steam-stat-server:ci .
+
+      - name: Smoke test
+        run: |
+          docker run -d --name steam-stat-server -p 8787:8787 steam-stat-server:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8787/api/v1/health; then exit 0; fi
+            sleep 2
+          done
+          docker logs steam-stat-server
+          exit 1

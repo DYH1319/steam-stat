@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="data:,">
+  <title>Steam Stat Server</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>Steam Stat Server</h1>
+    <span id="version" class="muted"></span>
+    <button id="sign-out" type="button" class="link" hidden data-i18n="signOut"></button>
+  </header>
+
+  <main>
+    <!-- 管理令牌：只存在 sessionStorage，关掉标签页就忘 -->
+    <section id="auth" hidden>
+      <h2 data-i18n="adminTitle"></h2>
+      <p class="muted" data-i18n="adminDesc"></p>
+      <form id="auth-form" class="row">
+        <input id="admin-token" type="password" autocomplete="off" required data-i18n-placeholder="adminToken">
+        <button type="submit" data-i18n="signIn"></button>
+      </form>
+      <p id="auth-error" class="error" hidden></p>
+    </section>
+
+    <div id="dashboard" hidden>
+      <section>
+        <div class="title-row">
+          <h2 data-i18n="accounts"></h2>
+          <button id="login-open" type="button" data-i18n="addAccount"></button>
+        </div>
+        <p class="muted" data-i18n="accountsDesc"></p>
+        <ul id="accounts" class="list"></ul>
+        <p id="accounts-empty" class="muted" hidden data-i18n="noAccounts"></p>
+      </section>
+
+      <section id="login" hidden>
+        <div class="title-row">
+          <h2 data-i18n="loginTitle"></h2>
+          <button id="login-cancel" type="button" class="secondary" data-i18n="cancel"></button>
+        </div>
+        <div class="row">
+          <label><input type="radio" name="login-method" value="qr" checked> <span data-i18n="methodQr"></span></label>
+          <label><input type="radio" name="login-method" value="credentials"> <span data-i18n="methodCredentials"></span></label>
+        </div>
+        <form id="login-form" class="stack">
+          <div id="credentials" class="stack" hidden>
+            <input id="login-user" autocomplete="username" data-i18n-placeholder="username">
+            <input id="login-password" type="password" autocomplete="current-password" data-i18n-placeholder="password">
+          </div>
+          <label class="row"><span data-i18n="persona"></span>
+            <select id="login-persona">
+              <option value="7" data-i18n="personaInvisible"></option>
+              <option value="1" data-i18n="personaOnline"></option>
+              <option value="3" data-i18n="personaAway"></option>
+              <option value="0" data-i18n="personaOffline"></option>
+            </select>
+          </label>
+          <button id="login-start" type="submit" data-i18n="startLogin"></button>
+        </form>
+        <p id="login-status" class="muted"></p>
+        <img id="login-qr" alt="QR" hidden>
+        <form id="guard-form" class="row" hidden>
+          <input id="guard-code" autocomplete="one-time-code" maxlength="16" data-i18n-placeholder="guardCode">
+          <button type="submit" data-i18n="submit"></button>
+        </form>
+        <div id="device-confirm" class="row" hidden>
+          <button id="device-confirm-ok" type="button" data-i18n="confirmInApp"></button>
+          <button id="device-use-code" type="button" class="secondary" data-i18n="useCode"></button>
+        </div>
+      </section>
+
+      <section>
+        <h2 data-i18n="sync"></h2>
+        <p id="sync-state" class="muted"></p>
+        <form id="sync-form" class="row" hidden>
+          <input id="sync-passphrase" type="password" autocomplete="off" required data-i18n-placeholder="passphrase">
+          <button type="submit" data-i18n="join"></button>
+        </form>
+      </section>
+
+      <section>
+        <div class="title-row">
+          <h2 data-i18n="devices"></h2>
+          <button id="code-create" type="button" data-i18n="createCode"></button>
+        </div>
+        <p class="muted" data-i18n="devicesDesc"></p>
+        <p id="pairing-code" class="code" hidden></p>
+        <ul id="devices" class="list"></ul>
+      </section>
+
+      <section>
+        <div class="title-row">
+          <h2 data-i18n="logs"></h2>
+          <button id="logs-refresh" type="button" class="secondary" data-i18n="refresh"></button>
+        </div>
+        <pre id="logs" class="logs"></pre>
+      </section>
+    </div>
+  </main>
+
+  <p id="toast" class="toast" hidden></p>
+</body>
+</html>

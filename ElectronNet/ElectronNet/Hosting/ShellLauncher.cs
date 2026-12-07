@@ -1,14 +1,9 @@
 using ElectronNET.API;
+using ElectronNET.API.Entities;
+using ElectronNet.Infrastructure;
 using Microsoft.Extensions.Logging;
 
 namespace ElectronNet.Hosting;
-
-/// <summary>交给系统处理的外部操作（默认浏览器打开链接、在文件管理器中显示文件）。URL 与路径由 Host 生成，不来自渲染层。</summary>
-internal interface IShellLauncher
-{
-    Task<bool> OpenExternalAsync(string url);
-    Task<bool> ShowItemInFolderAsync(string fullPath);
-}
 
 internal sealed class ElectronShellLauncher(ILogger<ElectronShellLauncher> logger) : IShellLauncher
 {
@@ -37,6 +32,28 @@ internal sealed class ElectronShellLauncher(ILogger<ElectronShellLauncher> logge
         {
             logger.LogWarning(exception, "Failed to reveal a file in the file manager");
             return false;
+        }
+    }
+}
+
+internal sealed class ElectronFolderPicker(IMainWindowAccessor mainWindowAccessor, ILogger<ElectronFolderPicker> logger) : IFolderPicker
+{
+    public async Task<string?> PickFolderAsync()
+    {
+        var snapshot = await mainWindowAccessor.GetSnapshotAsync().ConfigureAwait(false);
+        if (snapshot.Availability != MainWindowAvailability.Available || snapshot.Window == null) return null;
+        try
+        {
+            var result = await Electron.Dialog.ShowOpenDialogAsync(snapshot.Window, new OpenDialogOptions
+            {
+                Properties = [OpenDialogProperty.openDirectory, OpenDialogProperty.createDirectory]
+            }).ConfigureAwait(false);
+            return result is { Length: > 0 } ? result[0] : null;
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Failed to show the sync folder picker");
+            return null;
         }
     }
 }

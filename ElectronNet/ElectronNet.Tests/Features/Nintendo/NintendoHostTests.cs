@@ -85,6 +85,32 @@ public sealed class NintendoHostTests : InsightHostFixture
     }
 
     [Test]
+    public async Task ExternalLogin_DoesNotOpenAWindowAndAcceptsARawCodeOnce()
+    {
+        var begin = await _service.BeginLoginAsync(openWindow: false);
+        begin.WindowOpened.Should().BeFalse();
+        begin.Url.Should().StartWith("https://accounts.nintendo.com/");
+        _window.Url.Should().BeNull();
+        _nintendo.Requests.Should().BeEmpty();
+
+        var forged = new NintendoLoginCompleteRequest
+        {
+            LoginId = begin.LoginId,
+            CallbackUrl = "npf5c38e31cd085304b://auth#session_token_code=x&state=forged"
+        };
+        (await _service.CompleteLoginAsync(forged)).Status.Should().Be("stateMismatch");
+
+        var code = "test.raw-code";
+        var request = new NintendoLoginCompleteRequest
+        {
+            LoginId = begin.LoginId,
+            CallbackUrl = "s1:" + Convert.ToBase64String(Encoding.UTF8.GetBytes(code))
+        };
+        (await _service.CompleteLoginAsync(request)).Status.Should().Be("linked");
+        (await _service.CompleteLoginAsync(request)).Status.Should().Be("expired");
+    }
+
+    [Test]
     public async Task NothingIsRequestedUntilTheRiskNoticeIsAcknowledged()
     {
         Settings.Current.Nintendo!.RiskAcknowledged = false;

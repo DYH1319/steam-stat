@@ -18,7 +18,7 @@ internal sealed class SteamSessionStateMachine
     private static readonly IReadOnlyDictionary<SteamSessionState, SteamSessionState[]> AllowedTransitions =
         new Dictionary<SteamSessionState, SteamSessionState[]>
         {
-            [SteamSessionState.Disconnected] = [SteamSessionState.Connecting, SteamSessionState.ReconnectWaiting, SteamSessionState.Stopping],
+            [SteamSessionState.Disconnected] = [SteamSessionState.Connecting, SteamSessionState.ReconnectWaiting, SteamSessionState.Failed, SteamSessionState.Stopping],
             [SteamSessionState.Connecting] = [SteamSessionState.Authenticating, SteamSessionState.Ready, SteamSessionState.Disconnected, SteamSessionState.Failed, SteamSessionState.Stopping],
             [SteamSessionState.Authenticating] = [SteamSessionState.Ready, SteamSessionState.Disconnected, SteamSessionState.ReauthenticationRequired, SteamSessionState.Failed, SteamSessionState.Stopping],
             [SteamSessionState.Ready] = [SteamSessionState.Connecting, SteamSessionState.Disconnected, SteamSessionState.Stopping],

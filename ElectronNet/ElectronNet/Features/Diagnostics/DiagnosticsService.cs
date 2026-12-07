@@ -29,6 +29,7 @@ internal sealed partial class DiagnosticsService(
     DiagnosticsRedactionProvider redactionProvider,
     IElectronAutoUpdater autoUpdater,
     IShellLauncher shell,
+    ElectronNet.Features.Server.ServerLinkService serverLink,
     TimeProvider timeProvider,
     ILogger<DiagnosticsService> logger)
 {
@@ -248,7 +249,28 @@ internal sealed partial class DiagnosticsService(
                 settings.Diagnostics?.CrashReportsEnabled
             },
             Database = DatabaseSummary(),
+            Server = ServerSummary(),
             DataSources = dataSources?.Sources.Select(source => new { source.Id, source.Status, source.Error, source.ItemCount })
+        };
+    }
+
+    /// <summary>自建服务端：只有状态和数量，不含地址、令牌、账号名和设备名。</summary>
+    private object ServerSummary()
+    {
+        var status = serverLink.GetStatus();
+        return new
+        {
+            status.Configured,
+            status.State,
+            status.LastError,
+            status.Insecure,
+            status.CanPersistToken,
+            status.ServerVersion,
+            SyncJoined = status.Sync?.Joined,
+            SyncError = status.Sync?.LastError,
+            Accounts = status.Accounts.GroupBy(account => account.State).ToDictionary(group => group.Key, group => group.Count()),
+            CollectingAccounts = status.Accounts.Count(account => account.Collecting),
+            Devices = status.Devices.Count
         };
     }
 

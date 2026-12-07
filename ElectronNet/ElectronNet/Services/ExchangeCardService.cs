@@ -96,7 +96,7 @@ internal sealed class ExchangeCardService(
         await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var rows = await db.ExchangeCardTable.AsNoTracking().OrderByDescending(row => row.GeneratedAt).ToListAsync(cancellationToken).ConfigureAwait(false);
         var friends = await FriendIdsAsync(cancellationToken).ConfigureAwait(false);
-        return rows.Select(row => (Row: row, Card: Parse(row.Payload)))
+        return rows.Select(row => (Row: row, Card: ExchangeCardStore.Parse(row.Payload)))
             .Where(item => item.Card != null)
             .Select(item => ToDto(item.Card!, item.Row.Id, item.Row.ImportedAt, friends.Contains(item.Row.SenderSteamId)))
             .ToList();
@@ -108,25 +108,6 @@ internal sealed class ExchangeCardService(
         var deleted = await db.ExchangeCardTable.Where(row => row.Id == request.Id).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         circle.Invalidate();
         return deleted > 0;
-    }
-
-    /// <summary>每个人的全部卡（最新的在前）。存的时候已经校验过，读的时候再过一遍：旧版本存下的卡也按现在的规则裁。</summary>
-    internal static async Task<IReadOnlyList<CardPayload>> LoadCardsAsync(AppDbContext db, CancellationToken cancellationToken)
-        => (await db.ExchangeCardTable.AsNoTracking().OrderByDescending(row => row.GeneratedAt).Select(row => row.Payload).ToListAsync(cancellationToken).ConfigureAwait(false))
-            .Select(Parse)
-            .OfType<CardPayload>()
-            .ToList();
-
-    private static CardPayload? Parse(string payload)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize<CardPayload>(payload, ExchangeCardCodec.Json) is { } card ? ExchangeCardCodec.Sanitize(card) : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
     }
 
     private async Task<HashSet<string>> FriendIdsAsync(CancellationToken cancellationToken)
@@ -266,7 +247,7 @@ internal sealed class ExchangeCardService(
             .OrderByDescending(row => row.GeneratedAt).ToListAsync(cancellationToken).ConfigureAwait(false);
         // 优先用同一年的卡，没有就用最新的一张，界面说明年份不同
         var row = rows.FirstOrDefault(item => item.Year == request.Year) ?? rows.FirstOrDefault();
-        if (row == null || Parse(row.Payload) is not { } theirs) return null;
+        if (row == null || ExchangeCardStore.Parse(row.Payload) is not { } theirs) return null;
 
         var (mine, loaded) = await BuildMineAsync(request.SteamIds, request.Year, null, cancellationToken).ConfigureAwait(false);
         var options = loaded.Archive.Options;
