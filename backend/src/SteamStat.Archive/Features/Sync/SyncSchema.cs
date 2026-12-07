@@ -213,6 +213,26 @@ internal static class SyncSchema
     }
 
     /// <summary>
+    /// 删除全部同步触发器。迁移重建表之前必须先做：触发器的 WHEN 子句引用 sync_control、正文写 sync_outbox，
+    /// EF 重建这些表时先 DROP 再 RENAME，SQLite 重新校验发现触发器引用的表不存在会让整个迁移失败
+    /// （与语义视图同一类问题）。触发器在迁移之后由 EnsureTriggersAsync 重新安装。
+    /// </summary>
+    internal static async Task DropTriggersAsync(SqliteConnection connection, CancellationToken cancellationToken = default)
+    {
+        var names = new List<string>();
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = $"SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE '{TriggerPrefix}%'";
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                names.Add(reader.GetString(0));
+        }
+
+        foreach (var name in names)
+            await SqliteSchema.ExecuteAsync(connection, $"DROP TRIGGER {name}", cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// 更新触发器写死了列名，表加列后旧版本还在，新列的变化不会同步，要重建。
     /// 这里每次打开连接都会运行，所以只删确实过期的：无条件重建既抢写锁，又会留下没有触发器的窗口。
     /// </summary>

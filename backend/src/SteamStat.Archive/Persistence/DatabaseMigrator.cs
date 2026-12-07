@@ -33,7 +33,7 @@ internal sealed class DatabaseMigrator(
 
         var stopwatch = Stopwatch.StartNew();
         await BackupAsync(db, cancellationToken);
-        await DropSemanticViewsAsync(db, cancellationToken);
+        await DropRuntimeSchemaObjectsAsync(db, cancellationToken);
         await db.Database.MigrateAsync(cancellationToken);
         stopwatch.Stop();
 
@@ -43,14 +43,16 @@ internal sealed class DatabaseMigrator(
             stopwatch.ElapsedMilliseconds);
     }
 
-    // EF 重建表时先 DROP 再 RENAME，SQLite 校验到引用旧表的视图会让 RENAME 失败。
-    // 视图在迁移之后由 SemanticLayerService 重新安装。
-    private static async Task DropSemanticViewsAsync(AppDbContext db, CancellationToken cancellationToken)
+    // EF 重建表时先 DROP 再 RENAME，SQLite 重新校验到引用这些表的视图 / 触发器会让 RENAME 失败。
+    // 视图在迁移之后由 SemanticLayerService 重新安装，同步触发器由 SyncService 重新安装。
+    private static async Task DropRuntimeSchemaObjectsAsync(AppDbContext db, CancellationToken cancellationToken)
     {
         await db.Database.OpenConnectionAsync(cancellationToken);
         try
         {
-            await Features.Semantic.SemanticSchema.DropViewsAsync((SqliteConnection)db.Database.GetDbConnection(), cancellationToken);
+            var connection = (SqliteConnection)db.Database.GetDbConnection();
+            await Features.Semantic.SemanticSchema.DropViewsAsync(connection, cancellationToken);
+            await Features.Sync.SyncSchema.DropTriggersAsync(connection, cancellationToken);
         }
         finally
         {
