@@ -1,0 +1,5 @@
+{$STEAM_STAT_DOMAIN} {
+	encode zstd gzip
+	# WebSocket（实时通道）由 reverse_proxy 自动处理
+	reverse_proxy steam-stat-server:8787
+}

@@ -11,12 +11,6 @@ using SteamStat.Core.Sync;
 
 namespace ElectronNet.Infrastructure;
 
-/// <summary>把 IPC 处理器的失败上报给崩溃报告。</summary>
-internal interface IIpcFailureRecorder
-{
-    void RecordIpcFailure(string endpoint, Exception exception);
-}
-
 /// <summary>
 /// 决定 IPC 处理器失败后怎么办。这些异常被接住后不再是未观察异常，这里是它们进入崩溃报告的唯一入口。
 /// 只有明确属于外部环境或取消的才不上报，判断不出来的一律按缺陷上报。
@@ -67,7 +61,7 @@ internal sealed class IpcFailurePolicy(IIpcFailureRecorder recorder, ILogger<Ipc
     private static bool IsExternal(Exception exception)
         => exception is HttpRequestException or TimeoutException or SocketException or WebSocketException
                or SyncStorageException or SteamRateLimiterRejectedException or SteamCmSchedulerRejectedException or AsyncJobFailedException
-               or SteamStat.Core.Assistant.ChatModelException
+               or SteamStat.Core.Assistant.ChatModelException or SteamStat.Core.Server.ServerApiException
            || exception.GetType().Namespace?.StartsWith("Polly", StringComparison.Ordinal) == true;
 
     private IpcFailureException Translate(IIpcEndpointDescriptor endpoint, Exception exception)

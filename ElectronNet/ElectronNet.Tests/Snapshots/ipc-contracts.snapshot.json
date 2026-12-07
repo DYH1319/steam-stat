@@ -1366,6 +1366,107 @@
       "allowsEmptyRequest": false
     },
     {
+      "apiMethod": "serverAccountRemove",
+      "channel": "server:account:remove",
+      "direction": "invoke",
+      "request": "AccountNameRequest",
+      "response": "boolean",
+      "allowsEmptyRequest": false
+    },
+    {
+      "apiMethod": "serverAccountUpdate",
+      "channel": "server:account:update",
+      "direction": "invoke",
+      "request": "ServerAccountUpdateRequest",
+      "response": "boolean",
+      "allowsEmptyRequest": false
+    },
+    {
+      "apiMethod": "serverDeviceRemove",
+      "channel": "server:device:remove",
+      "direction": "invoke",
+      "request": "ServerDeviceRemoveRequest",
+      "response": "boolean",
+      "allowsEmptyRequest": false
+    },
+    {
+      "apiMethod": "serverLoginEventOnListener",
+      "channel": "server:login:event",
+      "direction": "hostToRendererEvent",
+      "response": "SteamLoginEvent",
+      "allowsEmptyRequest": true,
+      "removeApiMethod": "serverLoginEventRemoveListener"
+    },
+    {
+      "apiMethod": "serverLoginInput",
+      "channel": "server:login:input",
+      "direction": "invoke",
+      "request": "ServerLoginInputRequest",
+      "response": "boolean",
+      "allowsEmptyRequest": false
+    },
+    {
+      "apiMethod": "serverLoginStart",
+      "channel": "server:login:start",
+      "direction": "invoke",
+      "request": "ServerLoginStartRequest",
+      "response": "ServerOperationResult",
+      "allowsEmptyRequest": false
+    },
+    {
+      "apiMethod": "serverLogsGet",
+      "channel": "server:logs:get",
+      "direction": "invoke",
+      "request": "ServerLogsRequest",
+      "response": "ServerLogs",
+      "allowsEmptyRequest": false
+    },
+    {
+      "apiMethod": "serverPair",
+      "channel": "server:pair",
+      "direction": "invoke",
+      "request": "ServerPairRequest",
+      "response": "ServerOperationResult",
+      "allowsEmptyRequest": false
+    },
+    {
+      "apiMethod": "serverPairingCodeCreate",
+      "channel": "server:pairingCode:create",
+      "direction": "invoke",
+      "response": "ServerPairingCode",
+      "allowsEmptyRequest": true
+    },
+    {
+      "apiMethod": "serverStatusGet",
+      "channel": "server:status:get",
+      "direction": "invoke",
+      "response": "ServerLinkStatus",
+      "allowsEmptyRequest": true
+    },
+    {
+      "apiMethod": "serverStatusOnListener",
+      "channel": "server:status",
+      "direction": "hostToRendererEvent",
+      "response": "ServerLinkStatus",
+      "allowsEmptyRequest": true,
+      "removeApiMethod": "serverStatusRemoveListener"
+    },
+    {
+      "apiMethod": "serverSyncJoin",
+      "channel": "server:sync:join",
+      "direction": "invoke",
+      "request": "ServerSyncJoinRequest",
+      "response": "ServerOperationResult",
+      "allowsEmptyRequest": false
+    },
+    {
+      "apiMethod": "serverUnpair",
+      "channel": "server:unpair",
+      "direction": "invoke",
+      "response": "boolean",
+      "allowsEmptyRequest": true
+    },
+    {
       "apiMethod": "sessionAppsGet",
       "channel": "session:apps:get",
       "direction": "invoke",
@@ -4636,6 +4737,95 @@
       "name": "string",
       "tier": "\u0027aggregate\u0027 | \u0027games\u0027 | \u0027notes\u0027 | \u0027friends\u0027"
     },
+    "ServerAccountInfo": {
+      "accountName": "string",
+      "autoLogin": "boolean",
+      "avatarHash?": "string | null",
+      "collecting": "boolean",
+      "personaName?": "string | null",
+      "personaState?": "number | null",
+      "remembered": "boolean",
+      "state": "\u0027online\u0027 | \u0027connecting\u0027 | \u0027offline\u0027 | \u0027reauth\u0027",
+      "steamId?": "string | null"
+    },
+    "ServerAccountUpdateRequest": {
+      "accountName": "string",
+      "autoLogin?": "boolean | null",
+      "personaState?": "number | null"
+    },
+    "ServerDeviceInfo": {
+      "appVersion?": "string | null",
+      "deviceId": "string",
+      "isCurrent": "boolean",
+      "lastSeenAt?": "number | null",
+      "name": "string",
+      "online": "boolean",
+      "pairedAt": "number",
+      "platform?": "string | null"
+    },
+    "ServerDeviceRemoveRequest": {
+      "deviceId": "string"
+    },
+    "ServerLinkStatus": {
+      "accounts": "ServerAccountInfo[]",
+      "canPersistToken": "boolean",
+      "configured": "boolean",
+      "deviceId?": "string | null",
+      "devices": "ServerDeviceInfo[]",
+      "insecure": "boolean",
+      "lastError?": "string | null",
+      "lastSeenAt?": "number | null",
+      "loginInProgress": "boolean",
+      "serverId?": "string | null",
+      "serverVersion?": "string | null",
+      "state": "\u0027disabled\u0027 | \u0027connecting\u0027 | \u0027online\u0027 | \u0027offline\u0027 | \u0027unauthorized\u0027 | \u0027incompatible\u0027",
+      "sync?": "ServerSyncInfo | null",
+      "url?": "string | null"
+    },
+    "ServerLogLineInfo": {
+      "at": "number",
+      "category": "string",
+      "level": "\u0027info\u0027 | \u0027warn\u0027 | \u0027error\u0027",
+      "message": "string"
+    },
+    "ServerLoginInputRequest": {
+      "action": "\u0027code\u0027 | \u0027confirm\u0027 | \u0027useCode\u0027 | \u0027cancel\u0027",
+      "code?": "string | null"
+    },
+    "ServerLoginStartRequest": {
+      "accountName?": "string | null",
+      "method": "\u0027qr\u0027 | \u0027credentials\u0027",
+      "password?": "string | null",
+      "personaState?": "number | null"
+    },
+    "ServerLogs": {
+      "lines": "ServerLogLineInfo[]"
+    },
+    "ServerLogsRequest": {
+      "limit": "number"
+    },
+    "ServerOperationResult": {
+      "error?": "string | null",
+      "success": "boolean"
+    },
+    "ServerPairRequest": {
+      "code": "string",
+      "url": "string"
+    },
+    "ServerPairingCode": {
+      "code": "string",
+      "expiresAt": "number"
+    },
+    "ServerSyncInfo": {
+      "joined": "boolean",
+      "lastError?": "string | null",
+      "lastSyncAt?": "number | null",
+      "vaultExists": "boolean",
+      "vaultId?": "string | null"
+    },
+    "ServerSyncJoinRequest": {
+      "passphrase": "string"
+    },
     "SessionApp": {
       "appId": "number",
       "appName?": "string | null",
@@ -5341,7 +5531,7 @@
     },
     "SyncConfig": {
       "autoSync?": "boolean | null",
-      "backend": "\u0027folder\u0027 | \u0027webdav\u0027 | \u0027s3\u0027",
+      "backend": "\u0027folder\u0027 | \u0027webdav\u0027 | \u0027s3\u0027 | \u0027server\u0027",
       "folderPath?": "string | null",
       "intervalMinutes": "number",
       "remoteRoot?": "string | null",

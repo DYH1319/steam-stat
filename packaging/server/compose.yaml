@@ -1,0 +1,36 @@
+# 自建服务端 + Caddy（自动申请 HTTPS 证书）。用法见同目录 README.md：
+#   STEAM_STAT_DOMAIN=steam-stat.example.com docker compose up -d --build
+services:
+  steam-stat-server:
+    build:
+      context: ../..
+      dockerfile: packaging/server/Dockerfile
+    restart: unless-stopped
+    environment:
+      # 在 Caddy 后面：限流按真实客户端地址算
+      STEAM_STAT_SERVER_TRUST_PROXY: "true"
+      TZ: ${TZ:-UTC}
+    volumes:
+      - steam-stat-data:/data
+    expose:
+      - "8787"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - steam-stat-server
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      STEAM_STAT_DOMAIN: ${STEAM_STAT_DOMAIN:?set STEAM_STAT_DOMAIN to the domain name of this server}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  steam-stat-data:
+  caddy-data:
+  caddy-config:

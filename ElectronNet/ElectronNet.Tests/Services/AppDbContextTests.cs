@@ -52,7 +52,8 @@ public class AppDbContextTests
                 "20261109033911_AddFriendCircle",
                 "20261111015614_DeduplicateFriendStatusRecords",
                 "20261121074346_AddGamePlanner",
-                "20261121081341_AddNintendo"
+                "20261121081341_AddNintendo",
+                "20261204085425_AddSelfHostedServer"
             );
 
             await context.Database.OpenConnectionAsync();

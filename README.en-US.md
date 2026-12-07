@@ -31,7 +31,7 @@
 - 🕒 **Session-level records**: Automatically records when each play session starts and ends, and separates idle and foreground time
 - 📊 **In-depth stats**: Heatmaps, timelines, yearly recaps, weekly and monthly reports, and personal records
 - 🗂️ **Long-term archives**: Look back at achievements, friend activity, saves, screenshots and profile changes
-- 🔄 **Your data is yours**: Export it, back it up, or sync it across devices with your own storage
+- 🔄 **Your data is yours**: Export it, back it up, or sync it across devices with your own storage; to record friend activity around the clock, [host your own server](packaging/server/README.md)
 - 🎨 **Customizable interface**: Adjust navigation modes, separate windows, theme colors, background images and fonts
 
 ### 🛡️ Data and Privacy
@@ -193,9 +193,10 @@ issues will be closed:
 - ❌ **No inventory / items / market price** features
 - ❌ **Nothing that modifies Steam data**: editing saves, unlocking achievements, faking
   playtime, in-game injection (save-file features are **read-only**)
-- ❌ **No server-side features that upload identifiable user data**. Device sync is end-to-end
-  encrypted, unreadable by the server and entirely optional. You can use your own storage
-  (a local folder / WebDAV / S3) or not sync at all
+- ❌ **No hosted service, and nothing that uploads identifiable user data to a third party**. Device sync is
+  end-to-end encrypted, unreadable by the storage provider and entirely optional. You can use your own storage
+  (a local folder / WebDAV / S3) or not sync at all. The optional [self-hosted server](packaging/server/README.md)
+  runs on your own machine, so credentials and data never pass through a third party
 - ❌ **No monitoring of non-Steam games or other processes** (Nintendo play activity is the data Nintendo already keeps in your account; no process is monitored)
 - ❌ **No intervention features**: playtime goals, anti-addiction limits, late-night reminders
 

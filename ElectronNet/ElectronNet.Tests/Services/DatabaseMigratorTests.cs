@@ -1,5 +1,6 @@
 using System.Data.Common;
 using ElectronNet;
+using ElectronNet.Features.Sync;
 using ElectronNet.Persistence;
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
@@ -13,7 +14,70 @@ namespace ElectronNet.Tests.Services;
 public class DatabaseMigratorTests
 {
     private const string InitialMigration = "20260118024506_Initial";
+    private const string BeforeSelfHostedServerMigration = "20261121081341_AddNintendo";
     private const string FixtureSteamId = "76561198000000000";
+
+    [Test]
+    public async Task DatabaseWithSyncTriggers_MigratesWithoutTriggerValidationErrors()
+    {
+        // 同步触发器的 WHEN 子句引用 sync_control / sync_outbox，真实用户的数据库都装着它们。
+        // 迁移重建这些表时 SQLite 会重新校验所有触发器并因找不到表而失败，所以迁移器必须先删掉，
+        // 迁移之后由 SyncService 打开连接时重新安装。
+        var tempDir = Path.Combine(Path.GetTempPath(), "steam-stat-migration-tests", Guid.NewGuid().ToString("N"));
+        var appPaths = new AppPaths(tempDir);
+        Directory.CreateDirectory(appPaths.DatabaseDirectory);
+        var dbContextFactory = new TestDbContextFactory(appPaths.DatabaseFile);
+
+        try
+        {
+            await using (var context = await dbContextFactory.CreateDbContextAsync())
+            {
+                await context.Database.MigrateAsync(BeforeSelfHostedServerMigration);
+            }
+
+            // 升级前的旧版本应用安装的触发器：WHEN 子句经 sync_control 判断是否启用同步，正文写 sync_outbox。
+            // （不能用当前的 EnsureTriggersAsync 装：好友档案表在这个迁移版本还没有 sync_uid 列）
+            long triggerCount;
+            await using (var connection = new SqliteConnection(SqliteConnectionStrings.Create(appPaths.DatabaseFile, pooling: false)))
+            {
+                await connection.OpenAsync();
+                foreach (var (table, sql) in SyncSchema.TriggerStatements().Where(statement => statement.Table == "device"))
+                {
+                    _ = table;
+                    await using var command = connection.CreateCommand();
+                    command.CommandText = sql;
+                    await command.ExecuteNonQueryAsync();
+                }
+
+                triggerCount = await ExecuteScalarAsync<long>(connection,
+                    $"SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE '{SyncSchema.TriggerPrefix}%';");
+            }
+
+            triggerCount.Should().BeGreaterThan(0, "真实用户的数据库都装着运行时同步触发器");
+
+            var migrator = new DatabaseMigrator(dbContextFactory, appPaths, NullLogger<DatabaseMigrator>.Instance);
+            await migrator.MigrateAsync();
+
+            await using var migrated = await dbContextFactory.CreateDbContextAsync();
+            (await migrated.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
+            (await ExecuteScalarAsync<long>(migrated.Database.GetDbConnection(),
+                "SELECT COUNT(*) FROM pragma_table_info('sync_control') WHERE name = 'snapshot_seq';")).Should().Be(1);
+
+            // 触发器在迁移后由 SyncService 重新安装
+            await using (var connection = new SqliteConnection(SqliteConnectionStrings.Create(appPaths.DatabaseFile, pooling: false)))
+            {
+                await connection.OpenAsync();
+                await SyncSchema.EnsureTriggersAsync(connection);
+                (await ExecuteScalarAsync<long>(connection,
+                    $"SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE '{SyncSchema.TriggerPrefix}%';")).Should().BeGreaterThan(triggerCount);
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+        }
+    }
 
     [Test]
     public async Task LegacyFixture_IsBackedUpAndUpgradedWithoutDataLoss()

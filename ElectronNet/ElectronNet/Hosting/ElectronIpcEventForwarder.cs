@@ -25,8 +25,21 @@ internal sealed class ElectronIpcEventForwarder(
     IEventHandler<Services.AssistantProgressChanged>,
     IEventHandler<Services.NintendoStatusChanged>,
     IEventHandler<Services.NintendoLoginFinished>,
-    IEventHandler<AppSettingsChanged>
+    IEventHandler<AppSettingsChanged>,
+    IEventHandler<Features.Server.ServerLinkChanged>,
+    IEventHandler<Features.Server.ServerLoginProgress>,
+    IEventHandler<Features.Server.ServerFriendsReceived>
 {
+    public Task HandleAsync(Features.Server.ServerLinkChanged message, CancellationToken cancellationToken)
+        => SendAsync(ServerIpc.StatusChanged, message.Status, cancellationToken);
+
+    public Task HandleAsync(Features.Server.ServerLoginProgress message, CancellationToken cancellationToken)
+        => SendAsync(ServerIpc.LoginEvent, message.Event, cancellationToken);
+
+    /// <summary>服务端推来的好友快照和本机的走同一个事件，渲染层按 lastUpdateTime 合并。</summary>
+    public Task HandleAsync(Features.Server.ServerFriendsReceived message, CancellationToken cancellationToken)
+        => SendAsync(SteamFriendsIpc.Updated, ToDto(message.Friends), cancellationToken);
+
     public Task HandleAsync(Services.NintendoStatusChanged message, CancellationToken cancellationToken)
         => SendAsync(NintendoIpc.Updated, message.Status, cancellationToken);
 
@@ -178,10 +191,3 @@ internal sealed class ElectronIpcEventForwarder(
     }
 }
 
-internal sealed record AppSettingsChanged(AppSettingsDto Settings);
-
-internal sealed record UpdaterStateChanged(UpdaterEventDto Event);
-
-internal sealed record AchievementArchiveSyncChanged(AchievementArchiveSyncStatusDto Status);
-
-internal sealed record TrayCommandIssued(TrayCommandDto Command);

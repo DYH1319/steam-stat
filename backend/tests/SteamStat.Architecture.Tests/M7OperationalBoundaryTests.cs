@@ -27,8 +27,8 @@ public sealed class M7OperationalBoundaryTests
     [Test]
     public void ElectronHostServices_AreInstanceOwned()
     {
-        var servicesRoot = RepoFile("ElectronNet", "ElectronNet", "Services");
-        foreach (var file in Directory.GetFiles(servicesRoot, "*Service.cs", SearchOption.TopDirectoryOnly))
+        var servicesRoots = new[] { RepoFile("ElectronNet", "ElectronNet", "Services"), RepoFile("backend", "src", "SteamStat.Archive", "Services") };
+        foreach (var file in servicesRoots.SelectMany(root => Directory.GetFiles(root, "*Service.cs", SearchOption.TopDirectoryOnly)))
         {
             File.ReadAllText(file).Should().NotContain("static class", $"{Relative(file)} must be owned by DI");
         }
@@ -71,7 +71,7 @@ public sealed class M7OperationalBoundaryTests
         foreach (var file in new[]
                  {
                      RepoFile("ElectronNet", "ElectronNet", "Services", "UpdateService.cs"),
-                     RepoFile("ElectronNet", "ElectronNet", "Jobs", "UpdateAppRunningStatusJob.cs")
+                     RepoFile("backend", "src", "SteamStat.Archive", "Jobs", "UpdateAppRunningStatusJob.cs")
                  })
         {
             var source = File.ReadAllText(file);

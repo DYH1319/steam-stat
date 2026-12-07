@@ -242,3 +242,20 @@ App metadata 为 SQLite → PICS/CM → Store fallback；Library CM source、Fri
 ## 12. 实验性功能
 
 Steam 登录、好友和游戏库等尚未稳定的页面由 `meta.experimental` 控制。`apps/steam-stat/src/main.ts` 必须在安装 router 前加载设置并写入实验性开关，路由守卫随后过滤动态路由。新增实验性页面需同步更新路由、两种语言文案、typed IPC 契约与测试。
+
+## 13. 自建服务端（可选）
+
+```text
+SteamStat.Server（ASP.NET Core，无头）            桌面 Host（ElectronNet）
+  ├─ SteamStat.Archive（与 Host 共用的数据层）       ├─ SteamStat.Archive
+  ├─ SteamStat.Core（CM 会话、登录、好友）           └─ Features/Server/ServerLinkService
+  ├─ 同步存储 + 作为一台设备加入保险库                    ├─ 实时通道（WebSocket，断线指数退避重连）
+  ├─ 实时通道（hello / status / segment / login / friends）├─ 采集归属（ICollectionOwnership）
+  └─ 原生 HTML 管理页                                   └─ 同步后端 server（ServerSyncStorage）
+```
+
+- `SteamStat.Archive` 不依赖 Electron；只属于桌面的端口（外壳、文件夹选择、Nintendo 登录窗口）是接口，由宿主注册。服务端注册 `HeadlessPlatform`（无本机 Steam）和自己的密钥存储（数据目录里的 `secret.key`）。
+- 线路格式在 Core `Server/ServerProtocol.cs`，两端共用；协议版本只在不兼容时加一，版本不符时桌面端显示「不兼容」而不是静默失败。
+- 采集归属：服务端为登录着的账号续三分钟租约。服务端在线、已加入本机所在的保险库、租约没到期时，这个账号的 CM 档案由服务端记，桌面端只看；租约按「收到状态时的本机时间 + 剩余时长」换算，不依赖两边时钟一致。交接时两边可能各记一条，同步合并时 ±2 分钟内的相同变化算同一条。
+- 推算会话：服务端从本人的在线状态写 `source = presence` 的会话；每台设备都运行 `PresenceSessionReconciler`，与本机会话重叠时删掉推算的那条，删除经同步传播。
+- 信任：服务端持有 Steam 凭证和保险库密钥，是受信任的设备，只应部署在用户自己的机器上。部署与安全说明见 `packaging/server/README.md`。
