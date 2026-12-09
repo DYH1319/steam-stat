@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using SteamStat.Contracts.Ipc;
 using SteamStat.Core.Diagnostics;
 using SteamStat.Core.Events;
+using SteamStat.Core.Http;
 using SteamStat.Core.Settings;
 using SteamStat.Core.Updates;
 
@@ -32,7 +33,9 @@ internal interface IElectronAutoUpdater
     void QuitAndInstall();
 }
 
-internal sealed class ElectronAutoUpdater(SteamStat.Core.Environment.AppEnvironment environment) : IElectronAutoUpdater
+internal sealed class ElectronAutoUpdater(
+    SteamStat.Core.Environment.AppEnvironment environment,
+    ISteamNetworkController networkController) : IElectronAutoUpdater
 {
     private AutoUpdater Updater => Electron.AutoUpdater;
 
@@ -76,8 +79,12 @@ internal sealed class ElectronAutoUpdater(SteamStat.Core.Environment.AppEnvironm
     /// <summary>与 csproj &lt;Version&gt; 一致的应用版本；开发模式下 Electron 只能报告自身版本。</summary>
     public Task<string> GetVersionAsync()
         => environment.AppVersion is { } version ? Task.FromResult(version) : Electron.App.GetVersionAsync();
-    public async Task CheckForUpdatesAsync() => await Updater.CheckForUpdatesAsync();
-    public async Task DownloadUpdateAsync() => await Updater.DownloadUpdateAsync();
+    public async Task CheckForUpdatesAsync()
+        => await Updater.CheckForUpdatesAsync(RendererProxySync.ToProxyConfig(networkController.Current));
+
+    public async Task DownloadUpdateAsync()
+        => await Updater.DownloadUpdateAsync(RendererProxySync.ToProxyConfig(networkController.Current));
+
     public void QuitAndInstall() => Updater.QuitAndInstall(false, true);
 }
 

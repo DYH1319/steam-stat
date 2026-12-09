@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging;
 using SteamStat.Contracts.Ipc;
 using SteamStat.Core.Environment;
 using SteamStat.Core.Events;
-using SteamStat.Core.Http;
 using SteamStat.Core.Sessions;
 using SteamStat.Core.Sync;
 using Wire = SteamStat.Core.Server;
@@ -47,7 +46,7 @@ internal sealed class ServerLinkService(
     DeviceService deviceService,
     ISteamSessionAccessor sessions,
     IHttpClientFactory httpClientFactory,
-    SteamNetworkProxy proxy,
+    SyncNetworkProxy proxy,
     IEventBus eventBus,
     AppEnvironment environment,
     TimeProvider timeProvider,

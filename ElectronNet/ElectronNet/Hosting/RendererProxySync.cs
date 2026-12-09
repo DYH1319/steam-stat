@@ -6,8 +6,7 @@ using SteamStat.Core.Http;
 namespace ElectronNet.Hosting;
 
 /// <summary>
-/// 把网络设置中的代理同步到 Chromium 默认会话：渲染层直接加载的 Steam 图片 / 头像、
-/// 以及 electron-updater（经 Electron net 模块）都走这里。环回地址始终直连（Vite 开发服务器）。
+/// 把网络设置中的代理同步到渲染层 Chromium 会话。环回地址始终直连（Vite 开发服务器）。
 /// </summary>
 internal sealed class RendererProxySync(
     MainWindowAccessor mainWindowAccessor,
