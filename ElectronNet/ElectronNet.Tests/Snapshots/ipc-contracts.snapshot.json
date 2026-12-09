@@ -2949,6 +2949,11 @@
       "timestamp?": "number | null",
       "wantsOfflineMode?": "boolean | null"
     },
+    "ChromiumProxyRoute": {
+      "route?": "string | null",
+      "session": "\u0027renderer\u0027 | \u0027nintendo\u0027 | \u0027updater\u0027",
+      "url": "string"
+    },
     "CircleAppName": {
       "appId": "number",
       "name": "string"
@@ -3905,6 +3910,7 @@
       "views": "string[]"
     },
     "NetworkDiagnostics": {
+      "chromiumRoutes?": "ChromiumProxyRoute[] | null",
       "cmTransport": "\u0027tcp\u0027 | \u0027webSocket\u0027",
       "cnOptimized": "boolean",
       "cnTimeoutsActive": "boolean",
@@ -3913,7 +3919,8 @@
       "proxyMode": "\u0027system\u0027 | \u0027none\u0027 | \u0027custom\u0027",
       "proxyUrl?": "string | null",
       "ranAt": "number",
-      "recentFailures": "NetworkFailure[]"
+      "recentFailures": "NetworkFailure[]",
+      "systemProxySource?": "\u0027platform\u0027 | \u0027environment\u0027 | \u0027environmentNative\u0027 | \u0027gsettings\u0027 | \u0027gsettingsNone\u0027 | \u0027gsettingsAuto\u0027 | \u0027gsettingsInvalid\u0027 | \u0027gsettingsUnavailable\u0027 | null"
     },
     "NetworkFailure": {
       "at": "number",

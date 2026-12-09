@@ -1,3 +1,4 @@
+using SteamStat.Core.Http;
 using SteamStat.Core.Platform;
 using SteamStat.Platform.Linux;
 
@@ -19,6 +20,7 @@ public static class SteamStatLinuxServiceCollectionExtensions
         services.AddSingleton<ISteamInstallLocator, LinuxSteamInstallLocator>();
         services.AddSingleton<IProcessController, LinuxProcessController>();
         services.AddSingleton<IDesktopActivityProbe, LinuxDesktopActivityProbe>();
+        services.AddSingleton<ISystemProxySettingsSource>(_ => new LinuxSystemProxySettings());
 #pragma warning restore CA1416
         return services;
     }

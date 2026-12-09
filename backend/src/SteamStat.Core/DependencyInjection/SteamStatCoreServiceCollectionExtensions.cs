@@ -59,7 +59,8 @@ public static class SteamStatCoreServiceCollectionExtensions
             provider.GetRequiredService<INetworkAvailability>(),
             provider.GetRequiredService<SteamReconnectPolicy>(),
             provider.GetRequiredService<TimeProvider>(),
-            provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SteamSessionManager>>()));
+            provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SteamSessionManager>>(),
+            provider.GetRequiredService<ISteamNetworkController>()));
         services.AddSingleton<ISteamSessionManager>(provider => provider.GetRequiredService<SteamSessionManager>());
         services.AddSingleton<ISteamSessionStatusProvider>(provider => provider.GetRequiredService<SteamSessionManager>());
         services.AddSingleton<ISteamSessionAccessor>(provider => provider.GetRequiredService<SteamSessionManager>());

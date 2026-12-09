@@ -795,9 +795,12 @@ public sealed class SettingsCoordinator(
         }
     }
 
-    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    public void InitializeNetwork() => networkController.Apply(settingsStore.GetSettings().Network);
+
+    public async Task InitializeAsync(CancellationToken cancellationToken = default, bool initializeNetwork = true)
     {
         var settings = settingsStore.GetSettings();
+        if (initializeNetwork) networkController.Apply(settings.Network);
         await autoStartManager.ApplyAsync(settings.AutoStart!.Value, settings.SilentStart!.Value, cancellationToken).ConfigureAwait(false);
         jobController.SetInterval(TimeSpan.FromSeconds(settings.UpdateAppRunningStatusJob!.IntervalSeconds!.Value));
         jobController.SetEnabled(settings.UpdateAppRunningStatusJob.Enabled!.Value);
@@ -807,7 +810,6 @@ public sealed class SettingsCoordinator(
         updaterController.SetUpdateChannel(settings.UpdateChannel!);
         updaterController.SetAutoUpdateEnabled(settings.AutoUpdate!.Value);
         crashReportController.SetEnabled(settings.Diagnostics!.CrashReportsEnabled!.Value);
-        networkController.Apply(settings.Network);
     }
 
     private async Task ApplyChangedSideEffectsAsync(AppSettings partial, AppSettings merged, CancellationToken cancellationToken)

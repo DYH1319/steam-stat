@@ -1,3 +1,4 @@
+using System.Net;
 using ElectronNet.Features.Sync;
 using ElectronNet.Hosting;
 using ElectronNet.Infrastructure;
@@ -6,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using SteamStat.Contracts.Ipc;
 using SteamStat.Core.Environment;
 using SteamStat.Core.Events;
+using SteamStat.Core.Http;
 using SteamStat.Core.Sessions;
 using SteamStat.Core.Sync;
 using Wire = SteamStat.Core.Server;
@@ -47,6 +49,7 @@ internal sealed class ServerLinkService(
     ISteamSessionAccessor sessions,
     IHttpClientFactory httpClientFactory,
     SyncNetworkProxy proxy,
+    ISteamNetworkController networkController,
     IEventBus eventBus,
     AppEnvironment environment,
     TimeProvider timeProvider,
@@ -56,6 +59,7 @@ internal sealed class ServerLinkService(
     private static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan IncompatibleRetry = TimeSpan.FromMinutes(10);
 
+    private readonly IWebProxy _webSocketProxy = SteamNetworkProxy.ForWebSockets(proxy);
     private readonly Lock _lock = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Dictionary<string, SteamFriendsSnapshot> _friends = new(StringComparer.OrdinalIgnoreCase);
@@ -75,6 +79,7 @@ internal sealed class ServerLinkService(
 
     public void Start()
     {
+        networkController.Changed += OnNetworkChanged;
         _loop = Task.Run(() => RunAsync(_lifetime.Token));
         _ownershipTimer ??= timeProvider.CreateTimer(_ => _ = RecomputeOwnershipAsync(), null, OwnershipCheck, OwnershipCheck);
     }
@@ -102,7 +107,7 @@ internal sealed class ServerLinkService(
                 await client.GetHealthAsync(attempt.Token).ConfigureAwait(false);
                 ApplyStatus(await client.GetStatusAsync(attempt.Token).ConfigureAwait(false));
                 backoff = TimeSpan.FromSeconds(2);
-                await client.ListenAsync(OnEventAsync, proxy, attempt.Token).ConfigureAwait(false);
+                await client.ListenAsync(OnEventAsync, _webSocketProxy, attempt.Token).ConfigureAwait(false);
                 SetState("offline", "disconnected");
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -161,9 +166,14 @@ internal sealed class ServerLinkService(
         {
             if (_wake.CurrentCount == 0) _wake.Release();
         }
-        catch (SemaphoreFullException)
+        catch (Exception exception) when (exception is SemaphoreFullException or ObjectDisposedException)
         {
         }
+    }
+
+    private void OnNetworkChanged(SteamNetworkProfile profile)
+    {
+        if (Volatile.Read(ref _disposed) == 0) Reconnect();
     }
 
     /// <summary>换了连接：断开当前的实时通道，从头再来。</summary>
@@ -174,6 +184,11 @@ internal sealed class ServerLinkService(
             _status = null;
             _friends.Clear();
         }
+        Reconnect();
+    }
+
+    private void Reconnect()
+    {
         try
         {
             Volatile.Read(ref _reconnect)?.Cancel();
@@ -602,6 +617,7 @@ internal sealed class ServerLinkService(
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        networkController.Changed -= OnNetworkChanged;
         _ownershipTimer?.Dispose();
         _lifetime.Cancel();
         try

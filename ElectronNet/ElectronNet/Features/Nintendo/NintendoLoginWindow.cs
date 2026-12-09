@@ -12,9 +12,8 @@ namespace ElectronNet.Features.Nintendo;
 /// 「选择此人」是 npf…://auth 的深链：由 Electron.NET fork 的 InterceptNavigation 在跳转前拦下并交回 Host，
 /// 不会交给操作系统（否则系统会弹出「没有应用能打开这个链接」）。
 /// </summary>
-internal sealed class ElectronNintendoLoginWindow(IMainWindowAccessor mainWindow, ILogger<ElectronNintendoLoginWindow> logger) : INintendoLoginWindow
+internal sealed class ElectronNintendoLoginWindow(IMainWindowAccessor mainWindow, RendererProxySync proxySync, ILogger<ElectronNintendoLoginWindow> logger) : INintendoLoginWindow
 {
-    private const string Partition = "steam-stat-nintendo-login";
     /// <summary>任天堂的登录页是给手机 App 内嵌的，用手机浏览器的标识，页面排版才对。</summary>
     private const string MobileUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 
@@ -40,7 +39,7 @@ internal sealed class ElectronNintendoLoginWindow(IMainWindowAccessor mainWindow
                     Title = "Nintendo Account",
                     WebPreferences = new WebPreferences
                     {
-                        Partition = Partition,
+                        Partition = RendererProxySync.NintendoPartition,
                         DevTools = false,
                         WebSecurity = true,
                         AllowRunningInsecureContent = false,
@@ -74,6 +73,7 @@ internal sealed class ElectronNintendoLoginWindow(IMainWindowAccessor mainWindow
 
             var snapshot = await mainWindow.GetSnapshotAsync(cancellationToken).ConfigureAwait(false);
             if (snapshot.Window != null) window.SetParentWindow(snapshot.Window);
+            await proxySync.ApplyCurrentAsync().ConfigureAwait(false);
             await window.WebContents.LoadURLAsync(url.AbsoluteUri, new LoadURLOptions { UserAgent = MobileUserAgent }).ConfigureAwait(false);
             window.Show();
             return true;

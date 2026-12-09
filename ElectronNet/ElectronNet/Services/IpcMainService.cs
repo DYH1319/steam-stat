@@ -79,6 +79,7 @@ internal sealed class IpcMainService(
     DatabaseSnapshotter databaseSnapshotter,
     SettingsCoordinator settingsCoordinator,
     SteamStat.Core.Http.SteamNetworkDiagnostics networkDiagnostics,
+    RendererProxySync rendererProxySync,
     UpdateAppRunningStatusJob runningStatusJob,
     IpcRequestBinder requestBinder,
     IpcFailurePolicy failures,
@@ -504,7 +505,11 @@ internal sealed class IpcMainService(
                 return false;
             }
             var updated = await settingsCoordinator.UpdateSettingsAsync(IpcDtoMapper.ToCore(request));
-            if (updated) await eventBus.PublishAsync(new AppSettingsChanged(IpcDtoMapper.ToDto(settingsCoordinator.GetSettings())));
+            if (updated)
+            {
+                await eventBus.PublishAsync(new AppSettingsChanged(IpcDtoMapper.ToDto(settingsCoordinator.GetSettings())));
+                if (request.Network != null) await rendererProxySync.ApplyCurrentAsync();
+            }
             return updated;
         });
 
@@ -513,7 +518,19 @@ internal sealed class IpcMainService(
         #region Network 相关 API
 
         HandleAsync(ipcMain, NetworkIpc.RunDiagnostics, async () =>
-            IpcDtoMapper.ToDto(await networkDiagnostics.RunAsync(NintendoSettings.IsActive(settingsCoordinator.GetSettings()))));
+        {
+            var hostProbes = networkDiagnostics.RunAsync(NintendoSettings.IsActive(settingsCoordinator.GetSettings()));
+            var chromiumRoutes = rendererProxySync.ResolveAsync();
+            return IpcDtoMapper.ToDto(await hostProbes) with
+            {
+                ChromiumRoutes = (await chromiumRoutes).Select(result => new ChromiumProxyRouteDto
+                {
+                    Session = result.Id,
+                    Url = result.Url,
+                    Route = result.Route
+                }).ToArray()
+            };
+        });
 
         #endregion
 

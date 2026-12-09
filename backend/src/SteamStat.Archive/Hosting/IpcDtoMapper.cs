@@ -659,6 +659,7 @@ internal static class IpcDtoMapper
         ProxyMode = SteamNetworkProfile.FormatMode(value.Profile.ProxyMode),
         ProxyUrl = value.Profile.ProxyUri?.GetLeftPart(UriPartial.Authority),
         EffectiveProxy = value.EffectiveProxy,
+        SystemProxySource = value.Profile.ProxyMode == SteamProxyMode.System ? value.Profile.SystemProxy.Source : null,
         CnOptimized = value.Profile.CnOptimized,
         CnTimeoutsActive = value.StartupCnOptimized,
         CmTransport = value.CmWebSocket ? "webSocket" : "tcp",

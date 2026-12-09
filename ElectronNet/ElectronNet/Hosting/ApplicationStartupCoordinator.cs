@@ -61,6 +61,10 @@ internal sealed class ApplicationStartupCoordinator(
         // 语义视图：迁移前已删除（表重建需要），这里按当前口径装回
         await semanticLayer.InstallAsync(cancellationToken);
 
+        // 启动任何出站请求前应用网络设置。
+        settingsCoordinator.InitializeNetwork();
+        await rendererProxySync.AttachAsync();
+
         // 多设备同步：安装变更捕获触发器（幂等）并开始定时同步（未连接时什么都不做）
         await syncService.InitializeAsync(cancellationToken);
 
@@ -89,7 +93,7 @@ internal sealed class ApplicationStartupCoordinator(
         await credentialStorageScrubber.ScrubAsync(upgradedTokenCount, cancellationToken);
 
         // 初始化设置和设置相关任务
-        await settingsCoordinator.InitializeAsync(cancellationToken);
+        await settingsCoordinator.InitializeAsync(cancellationToken, initializeNetwork: false);
 
         // 初始化界面内容
         await Program.InitializeContent(logger);
@@ -98,9 +102,6 @@ internal sealed class ApplicationStartupCoordinator(
         await Program.InitializeMainWindow(mainWindowAccessor, settingsCoordinator, windowState, logger);
         // 独立窗口没有托盘入口和菜单，主窗口没了就不该留着
         Program.ElectronMainWindow!.OnClosed += popoutWindows.CloseAll;
-
-        // 渲染层（Chromium 会话）代理与网络设置保持一致
-        await rendererProxySync.AttachAsync();
 
         // 添加监听器
         Program.AddAppListeners();

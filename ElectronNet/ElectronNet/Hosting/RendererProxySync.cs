@@ -1,52 +1,92 @@
+using ElectronNET.API;
 using ElectronNET.API.Entities;
-using ElectronNet.Infrastructure;
 using Microsoft.Extensions.Logging;
 using SteamStat.Core.Http;
 
 namespace ElectronNet.Hosting;
 
-/// <summary>
-/// 把网络设置中的代理同步到渲染层 Chromium 会话。环回地址始终直连（Vite 开发服务器）。
-/// </summary>
-internal sealed class RendererProxySync(
-    MainWindowAccessor mainWindowAccessor,
-    ISteamNetworkController networkController,
-    ILogger<RendererProxySync> logger)
+/// <summary>Applies the Host network policy to every Chromium session before it can make external requests.</summary>
+internal sealed class RendererProxySync(ISteamNetworkController networkController, ILogger<RendererProxySync> logger) : IDisposable
 {
-    private const string BypassRules = "<local>;localhost;127.0.0.1;[::1]";
-    private int _attached;
+    internal const string NintendoPartition = "steam-stat-nintendo-login";
+    // Remove Chromium’s implicit link-local exceptions and restore only the shared loopback rules.
+    private const string AllLoopback = "<-loopback>;localhost;*.localhost;127.0.0.0/8;[::1]";
+    private static readonly (string Id, string Partition, bool Cache, string ProbeUrl)[] Sessions =
+    [
+        ("renderer", "", true, "https://store.steampowered.com/"),
+        ("nintendo", NintendoPartition, true, "https://accounts.nintendo.com/"),
+        ("updater", "electron-updater", false, "https://github.com/")
+    ];
+
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Dictionary<string, (string Mode, string? Rules, string? Bypass)> _applied = new();
+    private bool _attached;
 
     internal async Task AttachAsync()
     {
-        if (Interlocked.Exchange(ref _attached, 1) != 0) return;
-        networkController.Changed += profile => _ = ApplyAsync(profile);
-        // 默认即跟随系统代理，启动时无需额外设置
-        if (networkController.Current.ProxyMode != SteamProxyMode.System)
-            await ApplyAsync(networkController.Current);
+        if (!_attached)
+        {
+            _attached = true;
+            networkController.Changed += OnNetworkChanged;
+        }
+        await ApplyCurrentAsync().ConfigureAwait(false);
     }
 
-    internal static ProxyConfig ToProxyConfig(SteamNetworkProfile profile) => profile switch
+    internal static ProxyConfig ToProxyConfig(SteamNetworkProfile profile)
     {
-        { ProxyMode: SteamProxyMode.Custom, ProxyUri: { } uri } => new ProxyConfig(null!, $"{uri.Scheme}://{uri.Authority}", BypassRules)
-        {
-            Mode = "fixed_servers"
-        },
-        { ProxyMode: SteamProxyMode.None } => new ProxyConfig(null!, null!, null!) { Mode = "direct" },
-        _ => new ProxyConfig(null!, null!, null!) { Mode = "system" }
-    };
+        if (profile.ProxyMode == SteamProxyMode.None)
+            return new ProxyConfig(null!, null!, null!) { Mode = "direct" };
+        if (profile.ProxyMode == SteamProxyMode.Custom && profile.ProxyUri is { } uri)
+            return new ProxyConfig(null!, $"{uri.Scheme}://{uri.Authority}", AllLoopback) { Mode = "fixed_servers" };
+        var system = profile.SystemProxy;
+        if (system.UsesPlatform)
+            return new ProxyConfig(null!, null!, null!) { Mode = "system" };
+        if (!system.HasProxy)
+            return new ProxyConfig(null!, null!, null!) { Mode = "direct" };
 
-    private async Task ApplyAsync(SteamNetworkProfile profile)
+        var bypass = string.IsNullOrEmpty(system.BypassRules) ? AllLoopback : $"{AllLoopback};{system.BypassRules}";
+        return new ProxyConfig(null!, system.ChromiumRules(), bypass) { Mode = "fixed_servers" };
+    }
+
+    internal async Task ApplyCurrentAsync()
     {
-        var window = mainWindowAccessor.Window;
-        if (window == null) return;
+        await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            await window.WebContents.Session.SetProxyAsync(ToProxyConfig(profile)).WaitAsync(TimeSpan.FromSeconds(5));
-            logger.LogInformation("Applied renderer proxy mode {ProxyMode}", SteamNetworkProfile.FormatMode(profile.ProxyMode));
+            var config = ToProxyConfig(networkController.Current);
+            var policy = (config.Mode, config.ProxyRules, config.ProxyBypassRules);
+            foreach (var (id, partition, cache, _) in Sessions)
+            {
+                if (_applied.TryGetValue(id, out var current) && current == policy) continue;
+                // A timeout can occur after Chromium changed the setting, so retry instead of trusting the old entry.
+                _applied.Remove(id);
+                await Electron.App.SetSessionProxyAsync(partition, cache, config).ConfigureAwait(false);
+                _applied[id] = policy;
+            }
         }
-        catch (Exception exception)
+        finally
         {
-            logger.LogWarning(exception, "Failed to apply renderer proxy settings");
+            _gate.Release();
         }
     }
+
+    internal async Task<IReadOnlyList<(string Id, string Url, string? Route)>> ResolveAsync()
+        => await Task.WhenAll(Sessions.Select(async session =>
+        {
+            var (id, partition, cache, url) = session;
+            string? route = null;
+            try { route = await Electron.App.ResolveSessionProxyAsync(partition, cache, url).ConfigureAwait(false); }
+            catch (Exception exception) { logger.LogWarning(exception, "Failed to resolve proxy for Chromium session {Session}", id); }
+            return (id, url, route);
+        })).ConfigureAwait(false);
+
+    private void OnNetworkChanged(SteamNetworkProfile profile) => _ = ApplyChangeAsync();
+
+    private async Task ApplyChangeAsync()
+    {
+        try { await ApplyCurrentAsync().ConfigureAwait(false); }
+        catch (Exception exception) { logger.LogWarning(exception, "Failed to apply Chromium proxy settings"); }
+    }
+
+    public void Dispose() => networkController.Changed -= OnNetworkChanged;
 }

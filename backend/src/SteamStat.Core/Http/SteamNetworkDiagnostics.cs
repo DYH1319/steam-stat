@@ -47,6 +47,8 @@ public sealed class SteamNetworkDiagnostics(
     TimeProvider timeProvider,
     ILogger<SteamNetworkDiagnostics> logger)
 {
+    private readonly IWebProxy _webSocketProxy = SteamNetworkProxy.ForWebSockets(proxy);
+
     private const string SampleAppAsset = "store_item_assets/steam/apps/570/capsule_184x69.jpg";
     private const string DefaultAvatar = "fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb.jpg";
 
@@ -105,7 +107,7 @@ public sealed class SteamNetworkDiagnostics(
             profile,
             networkController.StartupCnOptimized,
             cmWebSocket,
-            effective?.GetLeftPart(UriPartial.Authority),
+            effective?.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped),
             Order(results),
             connectivityMonitor.RecentFailures);
         logger.LogInformation(
@@ -236,11 +238,10 @@ public sealed class SteamNetworkDiagnostics(
         CancellationToken cancellationToken)
     {
         var uri = new Uri($"wss://{endpoint}/cmsocket/");
-        var httpsEquivalent = new Uri($"https://{endpoint}/");
-        var viaProxy = !proxy.IsBypassed(httpsEquivalent) && proxy.GetProxy(httpsEquivalent) != null;
+        var viaProxy = !_webSocketProxy.IsBypassed(uri);
         var target = $"wss://{endpoint}";
         using var socket = new ClientWebSocket();
-        socket.Options.Proxy = proxy;
+        socket.Options.Proxy = _webSocketProxy;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(timeout);
         var stopwatch = Stopwatch.StartNew();
