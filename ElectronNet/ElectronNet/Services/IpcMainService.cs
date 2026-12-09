@@ -132,7 +132,8 @@ internal sealed class IpcMainService(
         Handle(ipcMain, SteamIpc.GetValidUseAppRecords, request => new UseAppRecordsDto(
             useAppRecordService.GetValidByParam(request),
             runningStatusJob.LastUpdateTime));
-        Handle(ipcMain, SteamIpc.GetCurrentSessions, () => useAppRecordService.GetOngoing());
+        HandleAsync(ipcMain, SteamIpc.GetCurrentSessions, async () =>
+            (IReadOnlyList<CurrentSessionDto>)[.. useAppRecordService.GetOngoing(), .. await syncService.ReadRemoteSessionsAsync()]);
         Handle(ipcMain, SteamIpc.GetUsersInRecords, () =>
             steamUserService.GetUsersInRecords().Select(IpcDtoMapper.ToDto).ToArray());
         HandleAsync(ipcMain, SteamIpc.EndUseAppRecording, () => runningStatusJob.EndAllRecordingsAsync(false));
@@ -151,7 +152,7 @@ internal sealed class IpcMainService(
         HandleAsync(ipcMain, HistoryIpc.Capture, () => playtimeHistoryService.CaptureAsync());
         Handle(ipcMain, HistoryIpc.PreviewImport, request => sessionImportService.Preview(request));
         HandleAsync(ipcMain, HistoryIpc.CommitImport, request => sessionImportService.Commit(request, taskProgress.For("historyImport")));
-        Handle(ipcMain, HistoryIpc.GetImportBatches, () => sessionImportService.GetBatches());
+        HandleAsync(ipcMain, HistoryIpc.GetImportBatches, () => syncService.MergeImportHistoryAsync(sessionImportService.GetBatches()));
         HandleAsync(ipcMain, HistoryIpc.DeleteImportBatch, request => sessionImportService.DeleteBatch(request));
 
         // 统计数据集
@@ -299,9 +300,9 @@ internal sealed class IpcMainService(
 
         // Steam 好友
         HandleAsync(ipcMain, SteamFriendsIpc.GetSnapshot, async () =>
-            serverLink.MergeFriends(IpcDtoMapper.ToDto(await friendsService.GetFriendsSnapshotAsync())));
+            serverLink.MergeFriends(await syncService.MergeFriendsAsync(IpcDtoMapper.ToDto(await friendsService.GetFriendsSnapshotAsync()))));
         HandleAsync(ipcMain, SteamFriendsIpc.Refresh, async () =>
-            serverLink.MergeFriends(IpcDtoMapper.ToDto(await friendsService.RefreshFriendsAsync())));
+            serverLink.MergeFriends(await syncService.MergeFriendsAsync(IpcDtoMapper.ToDto(await friendsService.RefreshFriendsAsync()))));
 
         // 好友状态变化记录
         HandleAsync(ipcMain, SteamFriendsIpc.StartTracking, async request =>
@@ -444,6 +445,10 @@ internal sealed class IpcMainService(
 
         // 多设备同步
         HandleAsync(ipcMain, SyncIpc.GetStatus, () => syncService.GetStatusAsync());
+        HandleAsync(ipcMain, SyncIpc.ClaimNotification, request => syncService.ClaimNotificationAsync(request));
+        HandleAsync(ipcMain, SyncIpc.ListSavedViews, () => syncService.ListSavedViewsAsync());
+        HandleAsync(ipcMain, SyncIpc.SetSavedView, request => syncService.SetSavedViewAsync(request));
+        HandleAsync(ipcMain, SyncIpc.ImportSavedViews, request => syncService.ImportSavedViewsAsync(request));
         HandleAsync(ipcMain, SyncIpc.Test, request => syncService.TestAsync(request));
         HandleAsync(ipcMain, SyncIpc.Setup, request => serverLink.SetupSyncAsync(request));
         Handle(ipcMain, SyncIpc.Run, () => syncService.RunNow());

@@ -42,6 +42,7 @@ public sealed record ScreenshotDto
     [IpcOptional] public int? Height { get; init; }
     [IpcOptional] public string? Caption { get; init; }
     public required bool Missing { get; init; }
+    [IpcOptional] public bool? Remote { get; init; }
 }
 
 public sealed record ScreenshotPageDto

@@ -140,6 +140,8 @@ public sealed record CurrentSessionDto
     public required int IdleDuration { get; init; }
     [IpcOptional] public string? AppName { get; init; }
     [IpcOptional] public string? UserPersonaName { get; init; }
+    [IpcOptional] public string? DeviceId { get; init; }
+    [IpcOptional] public string? DeviceName { get; init; }
 }
 
 public sealed record UseAppRecordsDto(
@@ -424,7 +426,8 @@ public sealed record SteamFriendsDataDto(
     string AccountName,
     SteamFriendDto CurrentUser,
     IReadOnlyList<SteamFriendDto> Friends,
-    int LastUpdateTime);
+    int LastUpdateTime,
+    [property: IpcOptional, IpcNumber] long? SyncExpiresAt = null);
 
 [IpcTypeName("SteamFriendInfo")]
 public sealed record SteamFriendDto
@@ -1497,6 +1500,7 @@ public sealed record SessionImportBatchDto
     public required int CreatedAt { get; init; }
     public required int RowCount { get; init; }
     public required int RemainingCount { get; init; }
+    [IpcOptional] public string? DeviceName { get; init; }
 }
 
 public sealed record SessionImportBatchDeleteRequest

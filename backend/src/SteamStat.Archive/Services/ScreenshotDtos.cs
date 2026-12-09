@@ -18,6 +18,7 @@ internal static class ScreenshotDtos
         Width = row.Width,
         Height = row.Height,
         Caption = row.Caption,
-        Missing = row.MissingSince != null
+        Missing = row.MissingSince != null || row.FilePath.Length == 0,
+        Remote = row.FilePath.Length == 0
     };
 }

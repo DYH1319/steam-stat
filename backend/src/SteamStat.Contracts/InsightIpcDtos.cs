@@ -117,6 +117,7 @@ public sealed record InsightReportDto
 public sealed record WeeklyIssueSummaryDto
 {
     public required int Id { get; init; }
+    [IpcOptional] public string? IssueKey { get; init; }
     [IpcStringValues("weekly", "extra")] public required string Kind { get; init; }
     public required int Number { get; init; }
     public required string FromDay { get; init; }

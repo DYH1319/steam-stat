@@ -129,7 +129,7 @@ internal sealed class ScreenshotArchiveService(
             }
             foreach (var row in existing)
             {
-                if (seen.Contains(row.Id) || row.MissingSince != null) continue;
+                if (seen.Contains(row.Id) || row.MissingSince != null || row.FilePath.Length == 0) continue;
                 row.MissingSince = now;
                 missing++;
             }
@@ -163,7 +163,7 @@ internal sealed class ScreenshotArchiveService(
     {
         using var db = dbContextFactory.CreateDbContext();
         var query = db.ScreenshotArchiveTable.AsNoTracking();
-        if (request.IncludeMissing != true) query = query.Where(row => row.MissingSince == null);
+        if (request.IncludeMissing != true) query = query.Where(row => row.MissingSince == null || row.FilePath == "");
         if (request.AppId.HasValue) query = query.Where(row => row.AppId == request.AppId.Value);
         if (!string.IsNullOrWhiteSpace(request.SteamId)) query = query.Where(row => row.SteamId == request.SteamId);
         if (request.From.HasValue) query = query.Where(row => row.TakenAt >= request.From.Value);

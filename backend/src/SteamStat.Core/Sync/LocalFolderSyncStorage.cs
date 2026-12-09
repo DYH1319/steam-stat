@@ -63,6 +63,12 @@ public sealed class LocalFolderSyncStorage : ISyncStorage
     }
 
     public async Task PutAsync(string key, ReadOnlyMemory<byte> content, CancellationToken cancellationToken = default)
+        => _ = await WriteAsync(key, content, overwrite: true, cancellationToken).ConfigureAwait(false);
+
+    public Task<bool> TryCreateAsync(string key, ReadOnlyMemory<byte> content, CancellationToken cancellationToken = default)
+        => WriteAsync(key, content, overwrite: false, cancellationToken);
+
+    private async Task<bool> WriteAsync(string key, ReadOnlyMemory<byte> content, bool overwrite, CancellationToken cancellationToken)
     {
         var path = PathFor(key);
         EnsureBaseFolder();
@@ -71,7 +77,12 @@ public sealed class LocalFolderSyncStorage : ISyncStorage
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             await File.WriteAllBytesAsync(temporary, content.ToArray(), cancellationToken).ConfigureAwait(false);
-            File.Move(temporary, path, overwrite: true);
+            File.Move(temporary, path, overwrite);
+            return true;
+        }
+        catch (IOException) when (!overwrite && File.Exists(path))
+        {
+            return false;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

@@ -91,9 +91,11 @@ internal sealed class SessionTagService(
             var now = timeProvider.GetUtcNow().ToUnixTimeSeconds();
 
             await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+            var currentDevice = await db.DeviceTable.AsNoTracking().Where(device => device.IsCurrent)
+                .Select(device => device.Id).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             var rows = await db.UseAppRecordTable.AsNoTracking()
                 .Where(record => record.EndTime != null && record.Duration > 0)
-                .Select(record => new { record.Id, record.SteamId, record.AppId, record.StartTime, EndTime = record.EndTime!.Value, Duration = record.Duration!.Value, record.IdleDuration, record.AutoTags, record.BuildId })
+                .Select(record => new { record.Id, record.SteamId, record.AppId, record.DeviceId, record.StartTime, EndTime = record.EndTime!.Value, Duration = record.Duration!.Value, record.IdleDuration, record.AutoTags, record.BuildId })
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
             if (rows.Count == 0) return 0;
@@ -107,7 +109,9 @@ internal sealed class SessionTagService(
             var backfilled = (await CollectorData.ReadAsync<TogetherState>(db, TogetherStateId, cancellationToken).ConfigureAwait(false)).Version >= TogetherVersion;
             bool Recheck(int? autoTags, long startTime) => autoTags == null || startTime >= recheckFrom;
             // 补算历史时旧局也要算一遍 together_record，但已有的开黑标签保留：好友记录可能已经被清掉了
-            var pending = rows.Where(row => !backfilled || Recheck(row.AutoTags, row.StartTime)).ToList();
+            // 新版读取到来源设备的自动标签后，不让其它设备按自己的时区或观测窗口覆盖它。
+            var writable = rows.Where(row => row.DeviceId == null || row.DeviceId == currentDevice || row.AutoTags == null).ToList();
+            var pending = writable.Where(row => !backfilled || Recheck(row.AutoTags, row.StartTime)).ToList();
             var from = pending.Count == 0 ? now : pending.Min(row => row.StartTime) - FriendWindowSeconds;
             var friends = pending.Count == 0 ? InsightFriendData.Empty : await LoadFriendPlaysAsync(db, from, cancellationToken).ConfigureAwait(false);
             var groups = pending.Count == 0 ? [] : await LoadGroupsAsync(db, from, cancellationToken).ConfigureAwait(false);
@@ -121,7 +125,7 @@ internal sealed class SessionTagService(
 
             const int coopBits = (int)(SessionTags.Coop | SessionTags.CoopConfirmed);
             var changes = new List<(int Id, int Tags)>();
-            foreach (var row in rows)
+            foreach (var row in writable)
             {
                 var value = (int)tags[row.Id];
                 if (pendingIds.Contains(row.Id))

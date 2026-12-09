@@ -762,6 +762,17 @@ public static class SyncIpc
         new("sync:folder:pick", "syncFolderPick", IsResponseNullable: true);
     public static readonly IpcHostEvent<SyncStatusDto> Progress =
         new("sync:progress", "syncProgressOnListener", "syncProgressRemoveListener");
+    public static readonly IpcInvoke<IpcNoRequest, IReadOnlyList<SyncSavedViewDto>> ListSavedViews =
+        new("sync:savedViews:list", "syncSavedViewsList");
+    public static readonly IpcInvoke<SyncSavedViewDto, bool> SetSavedView =
+        new("sync:savedViews:set", "syncSavedViewSet");
+    public static readonly IpcInvoke<SyncSavedViewImportRequest, bool> ImportSavedViews =
+        new("sync:savedViews:import", "syncSavedViewsImport");
+    public static readonly IpcInvoke<SyncNotificationClaimRequest, bool> ClaimNotification =
+        new("sync:notification:claim", "syncNotificationClaim");
+    public static readonly IpcHostEvent<SyncArchiveChangedDto> ArchiveChanged =
+        new("sync:archive:changed", "syncArchiveChangedOnListener", "syncArchiveChangedRemoveListener");
+
 }
 
 /// <summary>自建服务端：配对、状态、在服务端登录 Steam、加入同步、查看日志。</summary>
@@ -1118,6 +1129,11 @@ public static class IpcCatalog
         BackupIpc.GetRestoreStatus,
         BackupIpc.TakeRendererState,
         SyncIpc.GetStatus,
+        SyncIpc.ListSavedViews,
+        SyncIpc.SetSavedView,
+        SyncIpc.ImportSavedViews,
+        SyncIpc.ArchiveChanged,
+        SyncIpc.ClaimNotification,
         SyncIpc.Test,
         SyncIpc.Setup,
         SyncIpc.Run,

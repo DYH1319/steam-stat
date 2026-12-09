@@ -407,6 +407,7 @@ public sealed record RecordingMediaDto
     [IpcNumber] public required long DurationMs { get; init; }
     [IpcNumber] public required long SizeBytes { get; init; }
     [IpcOptional] public string? ThumbnailPath { get; init; }
+    [IpcOptional] public bool? Remote { get; init; }
     public required IReadOnlyList<string> TimelineIds { get; init; }
     public required IReadOnlyList<RecordingMarkerDto> Markers { get; init; }
     [IpcOptional, IpcNumber] public long? MissingSince { get; init; }

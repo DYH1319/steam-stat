@@ -445,6 +445,7 @@ internal sealed class ArchiveQueryService(
                 StartedAt = row.StartedAt,
                 DurationMs = row.DurationMs,
                 SizeBytes = row.SizeBytes,
+                Remote = row.FolderPath.Length == 0,
                 ThumbnailPath = row.MissingSince == null ? row.ThumbnailPath : null,
                 TimelineIds = ParseStrings(row.TimelineIds),
                 Markers = ToDtos(RecordingCollector.ParseMarkers(row.Markers)),

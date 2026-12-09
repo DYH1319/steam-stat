@@ -48,7 +48,7 @@ public class AppStoreStatus
     public long CheckedAt { get; set; }
 }
 
-/// <summary>一期周刊。Payload 是生成时冻结的完整内容，之后只有 ReadAt 会变。</summary>
+/// <summary>一期周刊。Payload 是生成时冻结的完整内容，之后可附加一次社论，ReadAt 跨设备取首次阅读时间。</summary>
 public class WeeklyIssue
 {
     public int Id { get; init; }

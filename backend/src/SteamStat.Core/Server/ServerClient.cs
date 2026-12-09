@@ -133,6 +133,18 @@ public sealed class SteamStatServerClient
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<bool> TryCreateObjectAsync(string key, ReadOnlyMemory<byte> content, CancellationToken cancellationToken = default)
+    {
+        using var request = CreateRequest(HttpMethod.Put, ObjectPath(key), true);
+        request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
+        request.Content = new ReadOnlyMemoryContent(content);
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        using var response = await SendRawAsync(request, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.PreconditionFailed) return false;
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
     public async Task DeleteObjectAsync(string key, CancellationToken cancellationToken = default)
     {
         using var request = CreateRequest(HttpMethod.Delete, ObjectPath(key), true);
@@ -326,6 +338,9 @@ public sealed class ServerSyncStorage(SteamStatServerClient client) : ISyncStora
             await client.PutObjectAsync(key, content, cancellationToken).ConfigureAwait(false);
             return true;
         });
+
+    public Task<bool> TryCreateAsync(string key, ReadOnlyMemory<byte> content, CancellationToken cancellationToken = default)
+        => Wrap(() => client.TryCreateObjectAsync(key, content, cancellationToken));
 
     public Task DeleteAsync(string key, CancellationToken cancellationToken = default)
         => Wrap(async () =>

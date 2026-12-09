@@ -358,7 +358,7 @@ internal sealed class MemoirJournalService(
         if (!string.IsNullOrWhiteSpace(meta?.Note)) notes.Insert(0, new PreviouslyOnNoteDto { Text = meta.Note.Trim(), Time = meta.UpdatedAt, Source = "library" });
 
         var screenshots = await db.ScreenshotArchiveTable.AsNoTracking()
-            .Where(row => row.AppId == longAppId && row.MissingSince == null && row.TakenAt <= lastEnd + 3600 && (steamIds == null || steamIds.Contains(row.SteamId)))
+            .Where(row => row.FilePath != "" && row.AppId == longAppId && row.MissingSince == null && row.TakenAt <= lastEnd + 3600 && (steamIds == null || steamIds.Contains(row.SteamId)))
             .OrderByDescending(row => row.TakenAt)
             .Take(MaxScreenshots)
             .ToListAsync(cancellationToken).ConfigureAwait(false);

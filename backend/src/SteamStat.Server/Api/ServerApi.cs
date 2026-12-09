@@ -93,11 +93,22 @@ internal static class ServerApi
         {
             if (DeviceOf(context) is not { } deviceId) return Error(StatusCodes.Status403Forbidden, "deviceOnly");
             if (!SyncKeys.IsValid(key)) return Error(StatusCodes.Status400BadRequest, "invalidKey");
-            if (!ServerSyncHost.CanWrite(deviceId, key)) return Error(StatusCodes.Status403Forbidden, "notYourObject");
-            if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = MaxObjectBytes;
+            var notice = ServerSyncHost.IsNoticeKey(key);
+            if (notice && !string.Equals(context.Request.Headers.IfNoneMatch, "*", StringComparison.Ordinal))
+                return Error(StatusCodes.Status400BadRequest, "conditionalWriteRequired");
+            if (!notice && !ServerSyncHost.CanWrite(deviceId, key)) return Error(StatusCodes.Status403Forbidden, "notYourObject");
+            if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = notice ? 1024 : MaxObjectBytes;
             using var buffer = new MemoryStream();
             await context.Request.Body.CopyToAsync(buffer, cancellationToken);
-            await sync.Storage.PutAsync(key, buffer.GetBuffer().AsMemory(0, (int)buffer.Length), cancellationToken);
+            var content = buffer.GetBuffer().AsMemory(0, (int)buffer.Length);
+            if (notice)
+            {
+                if (content.Length > 1024) return Error(StatusCodes.Status413PayloadTooLarge, "tooLarge");
+                return await sync.Storage.TryCreateAsync(key, content, cancellationToken)
+                    ? Results.NoContent()
+                    : Results.StatusCode(StatusCodes.Status412PreconditionFailed);
+            }
+            await sync.Storage.PutAsync(key, content, cancellationToken);
             sync.OnObjectWritten(deviceId, key);
             return Results.NoContent();
         });

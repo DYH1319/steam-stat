@@ -20,8 +20,7 @@ internal interface IWeeklyYearSource
 }
 
 /// <summary>
-/// 档案周刊的出版社：每周一份，遇到大事出号外。生成后内容冻结，之后只有已读时间会变。
-/// 这张表不参与同步：好友版的内容只有本机有，两台设备各自出刊。
+/// 档案周刊每周一份，遇到大事出号外。冻结的正文、社论和首次阅读时间跨设备同步。
 /// </summary>
 internal sealed class WeeklyService(
     IDbContextFactory<AppDbContext> dbContextFactory,
@@ -377,6 +376,7 @@ internal sealed class WeeklyService(
         return new WeeklyIssueSummaryDto
         {
             Id = issue.Id,
+            IssueKey = issue.IssueKey,
             Kind = issue.Kind,
             Number = issue.Number,
             FromDay = issue.FromDay,

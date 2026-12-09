@@ -2002,6 +2002,14 @@
       "allowsEmptyRequest": false
     },
     {
+      "apiMethod": "syncArchiveChangedOnListener",
+      "channel": "sync:archive:changed",
+      "direction": "hostToRendererEvent",
+      "response": "SyncArchiveChanged",
+      "allowsEmptyRequest": true,
+      "removeApiMethod": "syncArchiveChangedRemoveListener"
+    },
+    {
       "apiMethod": "syncCancel",
       "channel": "sync:cancel",
       "direction": "send",
@@ -2021,6 +2029,14 @@
       "direction": "invoke",
       "response": "string | null",
       "allowsEmptyRequest": true
+    },
+    {
+      "apiMethod": "syncNotificationClaim",
+      "channel": "sync:notification:claim",
+      "direction": "invoke",
+      "request": "SyncNotificationClaimRequest",
+      "response": "boolean",
+      "allowsEmptyRequest": false
     },
     {
       "apiMethod": "syncPassphraseChange",
@@ -2043,6 +2059,29 @@
       "channel": "sync:run",
       "direction": "invoke",
       "response": "boolean",
+      "allowsEmptyRequest": true
+    },
+    {
+      "apiMethod": "syncSavedViewSet",
+      "channel": "sync:savedViews:set",
+      "direction": "invoke",
+      "request": "SyncSavedView",
+      "response": "boolean",
+      "allowsEmptyRequest": false
+    },
+    {
+      "apiMethod": "syncSavedViewsImport",
+      "channel": "sync:savedViews:import",
+      "direction": "invoke",
+      "request": "SyncSavedViewImportRequest",
+      "response": "boolean",
+      "allowsEmptyRequest": false
+    },
+    {
+      "apiMethod": "syncSavedViewsList",
+      "channel": "sync:savedViews:list",
+      "direction": "invoke",
+      "response": "SyncSavedView[]",
       "allowsEmptyRequest": true
     },
     {
@@ -3070,6 +3109,8 @@
     "CurrentSession": {
       "appId": "number",
       "appName?": "string | null",
+      "deviceId?": "string | null",
+      "deviceName?": "string | null",
       "idleDuration": "number",
       "lastHeartbeat?": "number | null",
       "startTime": "number",
@@ -4378,6 +4419,7 @@
       "mediaId": "string",
       "missingSince?": "number | null",
       "name": "string",
+      "remote?": "boolean | null",
       "sizeBytes": "number",
       "startedAt": "number",
       "steamId": "string",
@@ -4651,6 +4693,7 @@
       "height?": "number | null",
       "id": "number",
       "missing": "boolean",
+      "remote?": "boolean | null",
       "steamId": "string",
       "takenAt": "number",
       "thumbnailPath?": "string | null",
@@ -4837,6 +4880,7 @@
     },
     "SessionImportBatch": {
       "createdAt": "number",
+      "deviceName?": "string | null",
       "fileName": "string",
       "id": "number",
       "remainingCount": "number",
@@ -5307,7 +5351,8 @@
       "accountName": "string",
       "currentUser": "SteamFriendInfo",
       "friends": "SteamFriendInfo[]",
-      "lastUpdateTime": "number"
+      "lastUpdateTime": "number",
+      "syncExpiresAt?": "number | null"
     },
     "SteamFriendGame": {
       "achievementPercentage": "number",
@@ -5529,6 +5574,11 @@
       "releaseDate?": "number | null",
       "screenshots": "string[]"
     },
+    "SyncArchiveChanged": {
+      "friends": "boolean",
+      "savedViews": "boolean",
+      "weekly": "boolean"
+    },
     "SyncConfig": {
       "autoSync?": "boolean | null",
       "backend": "\u0027folder\u0027 | \u0027webdav\u0027 | \u0027s3\u0027 | \u0027server\u0027",
@@ -5560,8 +5610,18 @@
     "SyncDisableRequest": {
       "forgetCredentials": "boolean"
     },
+    "SyncNotificationClaimRequest": {
+      "key": "string"
+    },
     "SyncPassphraseChangeRequest": {
       "passphrase": "string"
+    },
+    "SyncSavedView": {
+      "id": "string",
+      "payload?": "string | null"
+    },
+    "SyncSavedViewImportRequest": {
+      "views": "SyncSavedView[]"
     },
     "SyncSetupRequest": {
       "connection": "SyncConnectRequest",
@@ -5877,6 +5937,7 @@
       "generatedAt": "number",
       "headline": "BilingualText",
       "id": "number",
+      "issueKey?": "string | null",
       "kind": "\u0027weekly\u0027 | \u0027extra\u0027",
       "number": "number",
       "readAt?": "number | null",

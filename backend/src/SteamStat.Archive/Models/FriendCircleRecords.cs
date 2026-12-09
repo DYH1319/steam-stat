@@ -90,7 +90,7 @@ public class FriendAchievementProgress
     public string? SyncUid { get; set; }
 }
 
-/// <summary>一局游戏里和一位好友在一起的时间，由会话标签服务算出，不参与同步。</summary>
+/// <summary>一局游戏里和一位好友在一起的时间，由会话标签服务算出，跨设备以会话同步 ID 和好友标识关联。</summary>
 public class TogetherRecord
 {
     public long Id { get; init; }
