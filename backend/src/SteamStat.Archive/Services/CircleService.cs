@@ -77,7 +77,7 @@ internal sealed class CircleService(
     /// <summary>同步带来了好友档案或会话的变化：缓存作废。</summary>
     public Task HandleAsync(SyncChangesApplied message, CancellationToken cancellationToken)
     {
-        if (message.Tables.Any(table => table.StartsWith("friend_", StringComparison.Ordinal) || table is "use_app_record" or "presence_group_record" or "rich_presence_record"))
+        if (message.Tables.Any(table => table.StartsWith("friend_", StringComparison.Ordinal) || table is "use_app_record" or "presence_group_record" or "rich_presence_record" or "sync_together"))
             Invalidate();
         return Task.CompletedTask;
     }

@@ -285,3 +285,27 @@ public sealed record PublicDataEnabledRequest
 {
     public required bool Enabled { get; init; }
 }
+
+/// <summary>游戏库的一个已保存视图。空正文表示删除。</summary>
+public sealed record SyncSavedViewDto
+{
+    [IpcMaxLength(64)] public required string Id { get; init; }
+    [IpcOptional, IpcMaxLength(65536)] public string? Payload { get; init; }
+}
+
+public sealed record SyncSavedViewImportRequest
+{
+    public required IReadOnlyList<SyncSavedViewDto> Views { get; init; }
+}
+
+public sealed record SyncArchiveChangedDto
+{
+    public bool SavedViews { get; init; }
+    public bool Weekly { get; init; }
+    public bool Friends { get; init; }
+}
+
+public sealed record SyncNotificationClaimRequest
+{
+    [IpcMaxLength(512)] public required string Key { get; init; }
+}

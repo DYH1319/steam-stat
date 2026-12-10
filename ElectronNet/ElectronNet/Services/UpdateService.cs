@@ -32,7 +32,9 @@ internal interface IElectronAutoUpdater
     void QuitAndInstall();
 }
 
-internal sealed class ElectronAutoUpdater(SteamStat.Core.Environment.AppEnvironment environment) : IElectronAutoUpdater
+internal sealed class ElectronAutoUpdater(
+    SteamStat.Core.Environment.AppEnvironment environment,
+    RendererProxySync proxySync) : IElectronAutoUpdater
 {
     private AutoUpdater Updater => Electron.AutoUpdater;
 
@@ -76,8 +78,18 @@ internal sealed class ElectronAutoUpdater(SteamStat.Core.Environment.AppEnvironm
     /// <summary>与 csproj &lt;Version&gt; 一致的应用版本；开发模式下 Electron 只能报告自身版本。</summary>
     public Task<string> GetVersionAsync()
         => environment.AppVersion is { } version ? Task.FromResult(version) : Electron.App.GetVersionAsync();
-    public async Task CheckForUpdatesAsync() => await Updater.CheckForUpdatesAsync();
-    public async Task DownloadUpdateAsync() => await Updater.DownloadUpdateAsync();
+    public async Task CheckForUpdatesAsync()
+    {
+        await proxySync.ApplyCurrentAsync().ConfigureAwait(false);
+        await Updater.CheckForUpdatesAsync().ConfigureAwait(false);
+    }
+
+    public async Task DownloadUpdateAsync()
+    {
+        await proxySync.ApplyCurrentAsync().ConfigureAwait(false);
+        await Updater.DownloadUpdateAsync().ConfigureAwait(false);
+    }
+
     public void QuitAndInstall() => Updater.QuitAndInstall(false, true);
 }
 

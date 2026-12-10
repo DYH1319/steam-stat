@@ -19,6 +19,8 @@ public enum SteamProxyMode
 /// </summary>
 public sealed record SteamNetworkProfile(SteamProxyMode ProxyMode, Uri? ProxyUri, bool CnOptimized)
 {
+    public SystemProxySettings SystemProxy { get; init; } = SystemProxySettings.Platform;
+
     public static SteamNetworkProfile Default { get; } = new(SteamProxyMode.System, null, false);
 
     public static readonly string[] SupportedProxySchemes = ["http", "socks5", "socks4"];
@@ -122,7 +124,7 @@ public static class SteamNetworkTuning
 }
 
 /// <summary>
-/// 进程内唯一的动态代理：命名 HttpClient、SteamKit 的 WebAPI / WebSocket（经 <see cref="HttpClient.DefaultProxy"/>）
+/// 进程内统一的动态代理：命名 HttpClient、SteamKit 的 WebAPI / WebSocket
 /// 都经它取代理，修改设置后对新请求立即生效。环回地址始终直连（Electron.NET 本地 socket、Vite 开发服务器）。
 /// </summary>
 public sealed class SteamNetworkProxy : IWebProxy
@@ -136,7 +138,20 @@ public sealed class SteamNetworkProxy : IWebProxy
         _systemProxy = current is SteamNetworkProxy other ? other._systemProxy : current;
     }
 
-    public ICredentials? Credentials { get; set; }
+    private ICredentials? _credentials;
+
+    public ICredentials? Credentials
+    {
+        get
+        {
+            var profile = _profile;
+            if (_credentials != null) return _credentials;
+            return profile.ProxyMode == SteamProxyMode.System && profile.SystemProxy.UsesPlatform
+                ? _systemProxy?.Credentials
+                : _credentials;
+        }
+        set => _credentials = value;
+    }
 
     public SteamNetworkProfile Profile => _profile;
 
@@ -150,19 +165,26 @@ public sealed class SteamNetworkProxy : IWebProxy
         {
             SteamProxyMode.Custom => profile.ProxyUri,
             SteamProxyMode.None => null,
-            _ => SystemProxyFor(destination)
+            _ => profile.SystemProxy.UsesPlatform ? SystemProxyFor(destination) : profile.SystemProxy.Resolve(destination)
         };
     }
 
-    public bool IsBypassed(Uri host)
+    public bool IsBypassed(Uri destination) => GetProxy(destination) == null;
+
+    /// <summary>ClientWebSocket sends HTTP(S) handshakes. Resolve them using the WebSocket policy.</summary>
+    public static IWebProxy ForWebSockets(IWebProxy proxy) => new WebSocketProxy(proxy);
+
+    private sealed class WebSocketProxy(IWebProxy inner) : IWebProxy
     {
-        if (IsLoopback(host)) return true;
-        var profile = _profile;
-        return profile.ProxyMode switch
+        public ICredentials? Credentials { get => inner.Credentials; set => inner.Credentials = value; }
+        public Uri? GetProxy(Uri destination) => inner.GetProxy(HandshakeUri(destination));
+        public bool IsBypassed(Uri host) => inner.IsBypassed(HandshakeUri(host));
+
+        private static Uri HandshakeUri(Uri uri) => uri.Scheme switch
         {
-            SteamProxyMode.Custom => false,
-            SteamProxyMode.None => true,
-            _ => SystemProxyFor(host) == null
+            "http" => new UriBuilder(uri) { Scheme = "ws", Port = uri.Port }.Uri,
+            "https" => new UriBuilder(uri) { Scheme = "wss", Port = uri.Port }.Uri,
+            _ => uri
         };
     }
 
@@ -170,6 +192,12 @@ public sealed class SteamNetworkProxy : IWebProxy
     public Uri? SystemProxyFor(Uri destination)
     {
         if (_systemProxy == null) return null;
+        destination = destination.Scheme switch
+        {
+            "ws" => new UriBuilder(destination) { Scheme = "http", Port = destination.Port }.Uri,
+            "wss" => new UriBuilder(destination) { Scheme = "https", Port = destination.Port }.Uri,
+            _ => destination
+        };
         try
         {
             if (_systemProxy.IsBypassed(destination)) return null;
@@ -184,7 +212,8 @@ public sealed class SteamNetworkProxy : IWebProxy
 
     private static bool IsLoopback(Uri uri)
         => uri.IsLoopback
-           || string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase)
+           || uri.IdnHost.TrimEnd('.').Equals("localhost", StringComparison.OrdinalIgnoreCase)
+           || uri.IdnHost.TrimEnd('.').EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
            || (IPAddress.TryParse(uri.Host.Trim('[', ']'), out var address) && IPAddress.IsLoopback(address));
 }
 
@@ -204,9 +233,13 @@ public interface ISteamNetworkController
 public sealed class SteamNetworkController(
     SteamNetworkProxy proxy,
     SteamAccessOptions accessOptions,
-    ILogger<SteamNetworkController> logger) : ISteamNetworkController
+    ILogger<SteamNetworkController> logger,
+    ISystemProxySettingsSource? systemSettings = null) : ISteamNetworkController, IDisposable
 {
-    private int _installed;
+    private readonly Lock _gate = new();
+    private bool _installed;
+    private bool _disposed;
+    private Timer? _refreshTimer;
 
     public SteamNetworkProfile Current => proxy.Profile;
 
@@ -216,25 +249,78 @@ public sealed class SteamNetworkController(
 
     public void Apply(NetworkSettings? settings)
     {
-        if (Interlocked.Exchange(ref _installed, 1) == 0)
+        lock (_gate)
         {
-            // SteamKit 的 WebAPI HttpClient 与 ClientWebSocket 都不接受注入代理，只读进程默认代理
-            HttpClient.DefaultProxy = proxy;
+            if (_disposed) return;
+            if (!_installed)
+            {
+                HttpClient.DefaultProxy = proxy;
+                _installed = true;
+            }
+
+            var profile = SteamNetworkProfile.FromSettings(settings, out var error);
+            if (error != null && SteamNetworkProfile.ParseMode(settings?.ProxyMode) == SteamProxyMode.Custom)
+                logger.LogWarning("Ignoring invalid custom proxy setting ({Reason}); falling back to system proxy", error);
+
+            if (profile.ProxyMode == SteamProxyMode.System && systemSettings != null)
+            {
+                // A partial settings update need not run gsettings again while the system source is already monitored.
+                var resolved = _refreshTimer == null ? systemSettings.Read() : Current.SystemProxy;
+                profile = profile with { SystemProxy = resolved };
+                _refreshTimer ??= new Timer(_ => RefreshSystemProxy(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+            }
+            else
+            {
+                _refreshTimer?.Dispose();
+                _refreshTimer = null;
+            }
+
+            Publish(profile);
         }
+    }
 
-        var profile = SteamNetworkProfile.FromSettings(settings, out var error);
-        if (error != null && SteamNetworkProfile.ParseMode(settings?.ProxyMode) == SteamProxyMode.Custom)
-            logger.LogWarning("Ignoring invalid custom proxy setting ({Reason}); falling back to system proxy", error);
+    private void RefreshSystemProxy()
+    {
+        // Coalesce ticks when the previous inspection of the desktop settings is still running.
+        if (!_gate.TryEnter()) return;
+        try
+        {
+            if (_disposed || _refreshTimer == null || systemSettings == null) return;
+            var settings = systemSettings.Read();
+            // A transient read failure must not discard an already selected proxy.
+            if (settings.Source == "gsettingsUnavailable" && Current.SystemProxy.HasProxy) return;
+            Publish(Current with { SystemProxy = settings });
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Could not refresh system proxy settings");
+        }
+        finally
+        {
+            _gate.Exit();
+        }
+    }
 
-        var previous = proxy.Profile;
+    private void Publish(SteamNetworkProfile profile)
+    {
+        if (Current == profile) return;
         proxy.Update(profile);
-        if (previous == profile) return;
         logger.LogInformation(
-            "Network profile changed: proxy {ProxyMode} {ProxyScheme}, China network optimization {CnOptimized}",
+            "Network profile changed: proxy {ProxyMode}, system source {ProxySource}, China network optimization {CnOptimized}",
             SteamNetworkProfile.FormatMode(profile.ProxyMode),
-            profile.ProxyUri?.Scheme ?? "-",
+            profile.SystemProxy.Source,
             profile.CnOptimized);
         Changed?.Invoke(profile);
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+            _refreshTimer?.Dispose();
+            _refreshTimer = null;
+        }
     }
 }
 
@@ -254,7 +340,7 @@ public static class SteamCmTransportSelector
         {
             SteamProxyMode.Custom => true,
             SteamProxyMode.None => false,
-            _ => proxy.SystemProxyFor(ProbeUri) != null
+            _ => profile.SystemProxy.UsesPlatform ? proxy.SystemProxyFor(ProbeUri) != null : profile.SystemProxy.HasProxy
         };
     }
 }

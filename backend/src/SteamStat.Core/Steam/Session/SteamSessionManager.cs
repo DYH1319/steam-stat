@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using SteamKit2;
 using SteamStat.Core.Events;
 using SteamStat.Core.Features.Login;
+using SteamStat.Core.Http;
 using SteamStat.Core.Sessions;
 using SteamStat.Core.Steam.Session.Internal;
 
@@ -15,6 +16,8 @@ public sealed class SteamSessionManager : ISteamSessionManager, ISteamSessionAcc
     private readonly ISteamConnectionFactory _connectionFactory;
     private readonly INetworkAvailability _network;
     private readonly SteamReconnectPolicy _reconnectPolicy;
+    private readonly ISteamNetworkController? _networkController;
+    private SteamNetworkProfile? _connectionProfile;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<SteamSessionManager> _logger;
     private readonly ConcurrentDictionary<string, AccountRuntime> _accounts = new();
@@ -36,7 +39,8 @@ public sealed class SteamSessionManager : ISteamSessionManager, ISteamSessionAcc
         INetworkAvailability network,
         SteamReconnectPolicy reconnectPolicy,
         TimeProvider timeProvider,
-        ILogger<SteamSessionManager> logger)
+        ILogger<SteamSessionManager> logger,
+        ISteamNetworkController? networkController = null)
     {
         _eventBus = eventBus;
         _credentialStore = credentialStore;
@@ -45,6 +49,42 @@ public sealed class SteamSessionManager : ISteamSessionManager, ISteamSessionAcc
         _reconnectPolicy = reconnectPolicy;
         _timeProvider = timeProvider;
         _logger = logger;
+        _networkController = networkController;
+        if (_networkController != null)
+        {
+            _connectionProfile = _networkController.Current;
+            _networkController.Changed += OnNetworkChanged;
+        }
+    }
+
+    private void OnNetworkChanged(SteamNetworkProfile profile)
+    {
+        var previous = Interlocked.Exchange(ref _connectionProfile, profile);
+        if (_stopping.IsCancellationRequested || previous == profile) return;
+        foreach (var runtime in _accounts.Values)
+            TrackBackground(ReconnectForNetworkChangeAsync(runtime, profile));
+    }
+
+    private async Task ReconnectForNetworkChangeAsync(AccountRuntime runtime, SteamNetworkProfile profile)
+    {
+        await runtime.CommandGate.WaitAsync(_stopping.Token).ConfigureAwait(false);
+        try
+        {
+            if (_stopping.IsCancellationRequested || Volatile.Read(ref _connectionProfile) != profile) return;
+            ISteamConnection? connection;
+            lock (runtime.Sync)
+            {
+                if (runtime.UserLogout || runtime.State.State != SteamSessionState.Ready) return;
+                connection = runtime.Current;
+                if (connection == null || runtime.NetworkReconnect == connection) return;
+                runtime.NetworkReconnect = connection;
+            }
+            await connection.StopAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            runtime.CommandGate.Release();
+        }
     }
 
     public Task<SteamAuthenticationResult> AuthenticateWithCredentialsAsync(
@@ -305,6 +345,7 @@ public sealed class SteamSessionManager : ISteamSessionManager, ISteamSessionAcc
             runtime.Lifetime = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
             runtime.ReconnectTask = null;
             runtime.Current = connection;
+            runtime.NetworkReconnect = null;
             runtime.Generation = connection.Generation;
             runtime.UserLogout = false;
             // 用户主动登录是新的开始；自动重连成功不清退避计数，等会话稳定下来（HandleUnexpectedEndAsync 里判断）
@@ -347,7 +388,9 @@ public sealed class SteamSessionManager : ISteamSessionManager, ISteamSessionAcc
         {
             if (!ReferenceEquals(runtime.Current, connection) || runtime.UserLogout) return;
             runtime.Current = null;
-            if (_reconnectPolicy.IsStable(_timeProvider.GetElapsedTime(runtime.InstalledAt)))
+            var networkChanged = ReferenceEquals(runtime.NetworkReconnect, connection);
+            runtime.NetworkReconnect = null;
+            if (networkChanged || _reconnectPolicy.IsStable(_timeProvider.GetElapsedTime(runtime.InstalledAt)))
             {
                 runtime.AttemptsConsumed = 0;
                 runtime.QuickDrops = 0;
@@ -568,6 +611,7 @@ public sealed class SteamSessionManager : ISteamSessionManager, ISteamSessionAcc
 
     private async Task ShutdownCoreAsync()
     {
+        if (_networkController != null) _networkController.Changed -= OnNetworkChanged;
         await _stopping.CancelAsync().ConfigureAwait(false);
         await CancelLoginAsync().ConfigureAwait(false);
         await LogoutAllUsersAsync().ConfigureAwait(false);
@@ -599,6 +643,7 @@ public sealed class SteamSessionManager : ISteamSessionManager, ISteamSessionAcc
         public SteamSessionStateMachine State { get; } = new();
         public CancellationTokenSource Lifetime { get; set; } = new();
         public ISteamConnection? Current;
+        public ISteamConnection? NetworkReconnect;
         public Task? ReconnectTask;
         public long Epoch;
         public long Generation;

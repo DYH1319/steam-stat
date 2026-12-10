@@ -113,6 +113,15 @@ public sealed class S3SyncStorage : ISyncStorage
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<bool> TryCreateAsync(string key, ReadOnlyMemory<byte> content, CancellationToken cancellationToken = default)
+    {
+        SyncKeys.Validate(key);
+        using var response = await SendAsync(HttpMethod.Put, _root + key, null, content, cancellationToken, createOnly: true).ConfigureAwait(false);
+        if (response.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.Conflict) return false;
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
     public async Task DeleteAsync(string key, CancellationToken cancellationToken = default)
     {
         SyncKeys.Validate(key);
@@ -126,7 +135,8 @@ public sealed class S3SyncStorage : ISyncStorage
         string? objectKey,
         SortedDictionary<string, string>? query,
         ReadOnlyMemory<byte>? body,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool createOnly = false)
     {
         var host = _options.PathStyle ? _endpoint.Authority : $"{_options.Bucket}.{_endpoint.Authority}";
         var path = _options.PathStyle ? "/" + S3Signer.EncodeSegment(_options.Bucket) : string.Empty;
@@ -148,6 +158,11 @@ public sealed class S3SyncStorage : ISyncStorage
             ["x-amz-content-sha256"] = payloadHash,
             ["x-amz-date"] = now.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture)
         };
+        if (createOnly)
+        {
+            headers["if-none-match"] = "*";
+            request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
+        }
         var authorization = S3Signer.Authorization(
             method.Method, path, queryString, headers, payloadHash, now, _options.Region, _options.AccessKeyId, _options.SecretAccessKey);
         request.Headers.Host = host;

@@ -116,14 +116,23 @@ public sealed class WebDavSyncStorage : ISyncStorage
     }
 
     public async Task PutAsync(string key, ReadOnlyMemory<byte> content, CancellationToken cancellationToken = default)
+        => _ = await WriteAsync(key, content, createOnly: false, cancellationToken).ConfigureAwait(false);
+
+    public Task<bool> TryCreateAsync(string key, ReadOnlyMemory<byte> content, CancellationToken cancellationToken = default)
+        => WriteAsync(key, content, createOnly: true, cancellationToken);
+
+    private async Task<bool> WriteAsync(string key, ReadOnlyMemory<byte> content, bool createOnly, CancellationToken cancellationToken)
     {
         SyncKeys.Validate(key);
         await EnsureCollectionsAsync(key, cancellationToken).ConfigureAwait(false);
         using var request = CreateRequest(HttpMethod.Put, new Uri(_root, EscapePath(key)));
+        if (createOnly) request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
         request.Content = new ReadOnlyMemoryContent(content);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         using var response = await SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (createOnly && response.StatusCode == HttpStatusCode.PreconditionFailed) return false;
         EnsureSuccess(response);
+        return true;
     }
 
     public async Task DeleteAsync(string key, CancellationToken cancellationToken = default)

@@ -1,6 +1,7 @@
 using ElectronNet.Services.Collectors;
 using ElectronNet.Features.Login.Persistence;
 using ElectronNet.Features.SteamCache.Persistence;
+using ElectronNet.Features.Sync;
 using ElectronNet.Helpers;
 using ElectronNet.Hosting;
 using ElectronNet.Infrastructure;
@@ -16,6 +17,7 @@ using SteamStat.Core.Features;
 using SteamStat.Core.Features.Friends;
 using SteamStat.Core.Features.Library;
 using SteamStat.Core.Features.Login;
+using SteamStat.Core.Http;
 using SteamStat.Core.Steam.Session;
 using SteamStat.Core.Settings;
 using SteamStat.Core.Steam.Cache;
@@ -87,11 +89,12 @@ public static class SteamStatArchiveServiceCollectionExtensions
         services.AddSingleton<PublicDataService>();
         services.AddSingleton<SteamStat.Core.PublicData.IPublicAchievementSchemaSource>(provider => provider.GetRequiredService<PublicDataService>());
         services.AddSingleton<IEventHandler<UsageSessionEnded>>(provider => provider.GetRequiredService<SyncService>());
-        // 同步只走用户配置的代理，不经 Steam 的配额 / 连通性观测管道；重试由下一次同步完成
+        // Tailnet 域名直连，其余同步地址遵循用户设置。重试由下一次同步完成。
+        services.AddSingleton(provider => new SyncNetworkProxy(provider.GetRequiredService<SteamNetworkProxy>()));
         services.AddHttpClient(SyncService.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(60))
             .ConfigurePrimaryHttpMessageHandler(provider => new System.Net.Http.SocketsHttpHandler
             {
-                Proxy = provider.GetRequiredService<SteamStat.Core.Http.SteamNetworkProxy>(),
+                Proxy = provider.GetRequiredService<SyncNetworkProxy>(),
                 UseProxy = true,
                 PooledConnectionLifetime = TimeSpan.FromMinutes(5)
             });

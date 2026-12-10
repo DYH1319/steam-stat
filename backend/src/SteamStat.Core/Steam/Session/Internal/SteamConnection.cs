@@ -1,8 +1,11 @@
+using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using SteamKit2;
 using SteamKit2.Authentication;
 using SteamKit2.Internal;
+using SteamStat.Core.Http;
 using SteamStat.Core.Sessions;
 using SteamStat.Core.Steam.Gateway.Internal;
 using SteamKitUser = SteamKit2.SteamUser;
@@ -56,19 +59,21 @@ internal sealed class SteamConnectionFactory : ISteamConnectionFactory
     private static int _debugLogHooked;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger _logger;
-    private readonly SteamStat.Core.Http.SteamNetworkProxy? _proxy;
+    private readonly SteamNetworkProxy? _proxy;
+    private readonly IWebProxy? _webSocketProxy;
     private readonly bool _cnTimeouts;
     // 按（传输协议, 连接超时）缓存配置：同一配置共享 SteamKit 的 CM 服务器列表，避免每次重连都重新拉目录
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(bool WebSocket, bool LongTimeout), SteamConfiguration> _configurations = new();
 
     public SteamConnectionFactory(
         ILoggerFactory loggerFactory,
-        SteamStat.Core.Http.SteamNetworkProxy? proxy = null,
-        SteamStat.Core.Http.SteamAccessOptions? accessOptions = null)
+        SteamNetworkProxy? proxy = null,
+        SteamAccessOptions? accessOptions = null)
     {
         _loggerFactory = loggerFactory;
         _logger = loggerFactory.CreateLogger<SteamConnectionFactory>();
         _proxy = proxy;
+        _webSocketProxy = proxy != null ? SteamNetworkProxy.ForWebSockets(proxy) : null;
         _cnTimeouts = accessOptions?.CnOptimizedTimeouts ?? false;
         if (Interlocked.CompareExchange(ref _debugLogHooked, 1, 0) != 0) return;
         var logger = loggerFactory.CreateLogger("SteamKit2");
@@ -79,7 +84,7 @@ internal sealed class SteamConnectionFactory : ISteamConnectionFactory
 
     public ISteamConnection Create(long generation)
     {
-        var webSocket = _proxy != null && SteamStat.Core.Http.SteamCmTransportSelector.PreferWebSocket(_proxy);
+        var webSocket = _proxy != null && SteamCmTransportSelector.PreferWebSocket(_proxy);
         var longTimeout = _cnTimeouts || (_proxy?.Profile.CnOptimized ?? false);
         var configuration = _configurations.GetOrAdd((webSocket, longTimeout), key => CreateConfiguration(key.WebSocket, key.LongTimeout));
         _logger.LogDebug(
@@ -106,20 +111,33 @@ internal sealed class SteamConnectionFactory : ISteamConnectionFactory
 
     // 在 SteamKit 默认标志之外请求 RichPresence，让好友列表首次下发与后续推送都携带游戏内状态，
     // 不必只依赖 ClientRichPresenceRequest 轮询。
-    // WebSocket 走 443 端口并经 ClientWebSocket 读取进程默认代理（HttpClient.DefaultProxy）；TCP 直连不经代理。
-    private static SteamConfiguration CreateConfiguration(bool webSocket, bool longTimeout)
-        => SteamConfiguration.Create(builder => builder
-            .WithDefaultPersonaStateFlags(
-                EClientPersonaStateFlag.PlayerName
-                | EClientPersonaStateFlag.Presence
-                | EClientPersonaStateFlag.SourceID
-                | EClientPersonaStateFlag.GameExtraInfo
-                | EClientPersonaStateFlag.LastSeen
-                | EClientPersonaStateFlag.RichPresence)
-            .WithProtocolTypes(webSocket ? ProtocolTypes.WebSocket : ProtocolTypes.Tcp)
-            .WithConnectionTimeout(longTimeout
-                ? SteamStat.Core.Http.SteamNetworkTuning.CnCmConnectionTimeout
-                : SteamStat.Core.Http.SteamNetworkTuning.DefaultCmConnectionTimeout));
+    // TCP 直连不经代理。WebAPI 和 CM WebSocket 使用同一动态代理。
+    private SteamConfiguration CreateConfiguration(bool webSocket, bool longTimeout)
+        => SteamConfiguration.Create(builder =>
+        {
+            builder.WithDefaultPersonaStateFlags(
+                    EClientPersonaStateFlag.PlayerName
+                    | EClientPersonaStateFlag.Presence
+                    | EClientPersonaStateFlag.SourceID
+                    | EClientPersonaStateFlag.GameExtraInfo
+                    | EClientPersonaStateFlag.LastSeen
+                    | EClientPersonaStateFlag.RichPresence)
+                .WithProtocolTypes(webSocket ? ProtocolTypes.WebSocket : ProtocolTypes.Tcp)
+                .WithConnectionTimeout(longTimeout
+                    ? SteamNetworkTuning.CnCmConnectionTimeout
+                    : SteamNetworkTuning.DefaultCmConnectionTimeout);
+            if (_proxy != null)
+                builder.WithHttpClientFactory(purpose =>
+                {
+                    var client = new HttpClient(new SocketsHttpHandler
+                    {
+                        Proxy = purpose == HttpClientPurpose.CMWebSocket ? _webSocketProxy : _proxy
+                    });
+                    var version = typeof(SteamConfiguration).Assembly.GetName().Version?.ToString(3);
+                    client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("SteamKit", version));
+                    return client;
+                });
+        });
 }
 
 internal sealed class SteamConnection : ISteamConnection, ISteamLicenseHolder

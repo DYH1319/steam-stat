@@ -40,6 +40,10 @@ public interface ISyncStorage
     /// <summary>写入（覆盖）对象，必要时创建上级目录。</summary>
     Task PutAsync(string key, ReadOnlyMemory<byte> content, CancellationToken cancellationToken = default);
 
+    /// <summary>原子创建共享通知的送达标记。相同对象只有一台设备能创建成功。</summary>
+    Task<bool> TryCreateAsync(string key, ReadOnlyMemory<byte> content, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This storage does not support conditional creation.");
+
     /// <summary>删除对象；不存在时不报错。</summary>
     Task DeleteAsync(string key, CancellationToken cancellationToken = default);
 }

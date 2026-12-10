@@ -95,6 +95,67 @@ public sealed class SteamNetworkTests
     }
 
     [Test]
+    public void SystemProxy_BypassForDirectoryDoesNotForceCmTcp()
+    {
+        var endpoint = new Uri("http://127.0.0.1:7890");
+        var proxy = new SteamNetworkProxy();
+        proxy.Update(SteamNetworkProfile.Default with
+        {
+            SystemProxy = new("gsettings", endpoint, endpoint, BypassRules: "api.steampowered.com")
+        });
+
+        proxy.IsBypassed(new Uri("https://api.steampowered.com/")).Should().BeTrue();
+        proxy.IsBypassed(new Uri("http://127.20.0.1:9000/")).Should().BeTrue();
+        proxy.GetProxy(new Uri("https://cm.example.org/cmsocket/")).Should().Be(endpoint);
+        SteamCmTransportSelector.PreferWebSocket(proxy).Should().BeTrue();
+    }
+
+    [Test]
+    public void WebSocketHandshake_UsesSameFallbackAsChromium()
+    {
+        var http = new Uri("http://127.0.0.1:7890");
+        var socks = new Uri("socks5://127.0.0.1:1080");
+        var target = new Uri("https://cm.example.org/cmsocket/");
+        var proxy = new SteamNetworkProxy();
+        proxy.Update(SteamNetworkProfile.Default with { SystemProxy = new("gsettings", http, http, socks) });
+
+        proxy.GetProxy(target).Should().Be(http);
+        SteamNetworkProxy.ForWebSockets(proxy).GetProxy(target).Should().Be(socks);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task SystemProxy_ClientsSendConnectToResolvedHttpProxy(bool webSocket)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var endpoint = new Uri($"http://127.0.0.1:{((System.Net.IPEndPoint)listener.LocalEndpoint).Port}");
+        var proxy = new SteamNetworkProxy();
+        proxy.Update(SteamNetworkProfile.Default with { SystemProxy = new("gsettings", endpoint, endpoint) });
+        using var client = new HttpClient(new SocketsHttpHandler { Proxy = proxy });
+        using var socket = new System.Net.WebSockets.ClientWebSocket();
+        socket.Options.Proxy = SteamNetworkProxy.ForWebSockets(proxy);
+
+        Task request = webSocket
+            ? socket.ConnectAsync(new Uri("wss://proxy-regression.invalid/"), timeout.Token)
+            : client.GetAsync("https://proxy-regression.invalid/", timeout.Token);
+        using var connection = await listener.AcceptTcpClientAsync(timeout.Token);
+        await using var stream = connection.GetStream();
+        using var reader = new StreamReader(stream, leaveOpen: true);
+        var firstLine = await reader.ReadLineAsync(timeout.Token);
+        string? header;
+        do { header = await reader.ReadLineAsync(timeout.Token); }
+        while (!string.IsNullOrEmpty(header));
+        await stream.WriteAsync("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"u8.ToArray(), timeout.Token);
+
+        firstLine.Should().Be("CONNECT proxy-regression.invalid:443 HTTP/1.1");
+        Func<Task> receive = () => request;
+        if (webSocket) await receive.Should().ThrowAsync<System.Net.WebSockets.WebSocketException>();
+        else await receive.Should().ThrowAsync<HttpRequestException>();
+    }
+
+    [Test]
     public void Controller_InstallsDefaultProxyAndRaisesChangedOnlyOnDifference()
     {
         var proxy = new SteamNetworkProxy();

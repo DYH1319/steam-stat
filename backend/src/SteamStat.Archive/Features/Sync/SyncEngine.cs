@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ElectronNet.Persistence;
 using Microsoft.Data.Sqlite;
 using SteamStat.Core.Sync;
@@ -19,6 +20,7 @@ internal sealed record SyncApplyResult(int Applied, int Skipped);
 internal sealed class SyncEngine(string deviceId, TimeProvider timeProvider)
 {
     internal const int ChunkSize = 5000;
+    private const string LiveTables = "table_name IN ('sync_live_session', 'sync_friend_snapshot', 'weekly_issue', 'device', 'steam_app')";
     private const long ProfileHistoryWindowSeconds = 86_400;
 
     internal string DeviceId { get; } = deviceId;
@@ -28,12 +30,13 @@ internal sealed class SyncEngine(string deviceId, TimeProvider timeProvider)
     #region 导出
 
     /// <summary>读取 outbox（最多 <paramref name="limit"/> 条），合并同一行的多次变更。返回变更与已读到的最大 outbox 序号。</summary>
-    internal async Task<(List<SyncChange> Changes, long MaxSeq)> ReadOutboxAsync(SqliteConnection connection, int limit = ChunkSize, CancellationToken cancellationToken = default)
+    internal async Task<(List<SyncChange> Changes, long MaxSeq)> ReadOutboxAsync(SqliteConnection connection, int limit = ChunkSize, CancellationToken cancellationToken = default, bool liveOnly = false)
     {
         var entries = new List<(long Seq, string Table, long RowId, string? Key, string Op, long At)>();
         await using (var command = connection.CreateCommand())
         {
-            command.CommandText = "SELECT seq, table_name, row_id, sync_key, op, changed_at FROM sync_outbox ORDER BY seq LIMIT $limit";
+            command.CommandText = "SELECT seq, table_name, row_id, sync_key, op, changed_at FROM sync_outbox"
+                + (liveOnly ? $" WHERE {LiveTables}" : "") + " ORDER BY seq LIMIT $limit";
             command.Parameters.AddWithValue("$limit", limit);
             await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -114,10 +117,10 @@ internal sealed class SyncEngine(string deviceId, TimeProvider timeProvider)
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    internal static async Task ClearOutboxAsync(SqliteConnection connection, long maxSeq, CancellationToken cancellationToken = default)
+    internal static async Task ClearOutboxAsync(SqliteConnection connection, long maxSeq, CancellationToken cancellationToken = default, bool liveOnly = false)
     {
         await using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM sync_outbox WHERE seq <= $seq";
+        command.CommandText = "DELETE FROM sync_outbox WHERE seq <= $seq" + (liveOnly ? $" AND {LiveTables}" : "");
         command.Parameters.AddWithValue("$seq", maxSeq);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -140,7 +143,9 @@ internal sealed class SyncEngine(string deviceId, TimeProvider timeProvider)
             for (var i = 0; i < columns.Count; i++)
             {
                 var value = reader.IsDBNull(i + 2) ? null : reader.GetValue(i + 2);
-                row[columns[i]] = value is byte[] ? null : value;
+                row[columns[i]] = value is byte[] bytes
+                    ? spec.Table == "year_in_review" && columns[i] == "payload" ? Convert.ToBase64String(bytes) : null
+                    : value;
             }
             yield return (reader.GetInt64(0), reader.GetString(1), row);
         }
@@ -190,7 +195,14 @@ internal sealed class SyncEngine(string deviceId, TimeProvider timeProvider)
             }
 
             var keyValues = ParseKey(spec, change.Key);
-            if (keyValues == null || !await IsNewerAsync(connection, transaction, spec, change, keyValues, cancellationToken).ConfigureAwait(false))
+            if (keyValues == null)
+            {
+                skipped++;
+                continue;
+            }
+
+            var newer = await IsNewerAsync(connection, transaction, spec, change, keyValues, cancellationToken).ConfigureAwait(false);
+            if (!newer && (change.Op != "upsert" || change.Row == null || spec.Mode is not (SyncApplyMode.WeeklyIssue or SyncApplyMode.Together)))
             {
                 skipped++;
                 continue;
@@ -212,14 +224,24 @@ internal sealed class SyncEngine(string deviceId, TimeProvider timeProvider)
                     .Where(column => available.Contains(column) && change.Row.ContainsKey(column))
                     .ToDictionary(column => column, column => ToDbValue(change.Row[column]), StringComparer.Ordinal);
                 for (var i = 0; i < spec.KeyColumns.Count; i++) values[spec.KeyColumns[i]] = keyValues[i];
-                await UpsertRowAsync(connection, transaction, spec, keyValues, values, cancellationToken).ConfigureAwait(false);
+                if (spec.Table == "year_in_review" && values.GetValueOrDefault("payload") is string encoded)
+                {
+                    try { values["payload"] = Convert.FromBase64String(encoded); }
+                    catch (FormatException) { skipped++; continue; }
+                }
+                if (spec.Mode == SyncApplyMode.WeeklyIssue)
+                    await MergeWeeklyAsync(connection, transaction, spec, keyValues, values, newer, cancellationToken).ConfigureAwait(false);
+                else if (spec.Mode == SyncApplyMode.Together)
+                    await MergeTogetherAsync(connection, transaction, values, cancellationToken).ConfigureAwait(false);
+                else
+                    await UpsertRowAsync(connection, transaction, spec, keyValues, values, cancellationToken).ConfigureAwait(false);
             }
             else
             {
                 skipped++;
                 continue;
             }
-            await UpsertVersionAsync(connection, transaction, change, onlyIfNewer: false, cancellationToken).ConfigureAwait(false);
+            await UpsertVersionAsync(connection, transaction, change, onlyIfNewer: true, cancellationToken).ConfigureAwait(false);
             applied++;
         }
         if (beforeCommit != null) await beforeCommit(transaction).ConfigureAwait(false);
@@ -307,6 +329,14 @@ internal sealed class SyncEngine(string deviceId, TimeProvider timeProvider)
                 if (await HasNearbyProfileChangeAsync(connection, transaction, values, cancellationToken).ConfigureAwait(false)) return;
                 break;
 
+            case SyncApplyMode.RecordingMedia when rowId == null:
+                values["folder_path"] = "";
+                break;
+
+            case SyncApplyMode.Screenshot when rowId == null:
+                values["file_path"] = "";
+                break;
+
             case SyncApplyMode.FriendRecord when rowId == null:
                 if (await HasNearbyFriendRecordAsync(connection, transaction, spec.Table, values, cancellationToken).ConfigureAwait(false)) return;
                 break;
@@ -330,6 +360,76 @@ internal sealed class SyncEngine(string deviceId, TimeProvider timeProvider)
             foreach (var (column, value) in values) insert.Parameters.AddWithValue($"${column}", value ?? DBNull.Value);
             await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    private async Task MergeWeeklyAsync(SqliteConnection connection, SqliteTransaction transaction, SyncTableSpec spec,
+        object?[] keyValues, Dictionary<string, object?> values, bool newer, CancellationToken cancellationToken)
+    {
+        if (values.GetValueOrDefault("payload") is not string json || ParseWeeklyPayload(json) is not { } incoming) return;
+        await using var read = connection.CreateCommand();
+        read.Transaction = transaction;
+        read.CommandText = $"SELECT payload, read_at FROM weekly_issue WHERE {KeyPredicate(spec, read, keyValues)}";
+        string? stored = null;
+        long? readAt = null;
+        await using (var reader = await read.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                stored = reader.GetString(0);
+                readAt = reader.IsDBNull(1) ? null : reader.GetInt64(1);
+            }
+        }
+        var incomingRead = values.GetValueOrDefault("read_at") as long?;
+        var firstRead = readAt == null ? incomingRead : incomingRead == null ? readAt : Math.Min(readAt.Value, incomingRead.Value);
+        values["read_at"] = firstRead;
+        if (stored != null)
+        {
+            var local = ParseWeeklyPayload(stored);
+            if (!newer)
+            {
+                // 旧的段仍可能补上社论。原期内容保留，已写过的社论也不会被旧副本替换。
+                var editorialAdded = local != null && local["editorial"] == null && incoming["editorial"] != null;
+                if (editorialAdded)
+                {
+                    local!["editorial"] = incoming["editorial"]!.DeepClone();
+                    stored = local.ToJsonString();
+                }
+                if (firstRead != readAt || editorialAdded)
+                    await Execute(connection, transaction, "UPDATE weekly_issue SET payload = $payload, read_at = $readAt WHERE kind = $kind AND issue_key = $issue",
+                        cancellationToken, ("$payload", stored), ("$readAt", (object?)firstRead ?? DBNull.Value),
+                        ("$kind", keyValues[0]!), ("$issue", keyValues[1]!)).ConfigureAwait(false);
+                return;
+            }
+            if (incoming["editorial"] == null && local?["editorial"] is { } editorial)
+            {
+                incoming["editorial"] = editorial.DeepClone();
+                values["payload"] = incoming.ToJsonString();
+            }
+        }
+        if (newer) await UpsertRowAsync(connection, transaction, spec, keyValues, values, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static JsonObject? ParseWeeklyPayload(string payload)
+    {
+        try { return JsonNode.Parse(payload) as JsonObject; }
+        catch (JsonException) { return null; }
+    }
+
+    private static async Task MergeTogetherAsync(SqliteConnection connection, SqliteTransaction transaction,
+        Dictionary<string, object?> values, CancellationToken cancellationToken)
+    {
+        if (values.GetValueOrDefault("session_uid") is not string { Length: > 0 and <= 64 } session
+            || values.GetValueOrDefault("friend_steam_id") is not string { Length: > 0 and <= 32 } friend
+            || values.GetValueOrDefault("start_time") is not long start || values.GetValueOrDefault("end_time") is not long end
+            || values.GetValueOrDefault("seconds") is not long seconds || values.GetValueOrDefault("confirmed_seconds") is not long confirmed
+            || start < 0 || end < start || seconds <= 0 || seconds > end - start || confirmed < 0 || confirmed > seconds) return;
+
+        await Execute(connection, transaction, $"""
+            INSERT INTO sync_together ({SyncArchiveSchema.TogetherColumns})
+            VALUES ($session, $friend, $start, $end, $seconds, $confirmed)
+            {SyncArchiveSchema.MergeTogether}
+            """, cancellationToken, ("$session", session), ("$friend", friend), ("$start", start), ("$end", end),
+            ("$seconds", seconds), ("$confirmed", confirmed)).ConfigureAwait(false);
     }
 
     internal const long FriendRecordWindowSeconds = 120;
@@ -443,7 +543,7 @@ internal sealed class SyncEngine(string deviceId, TimeProvider timeProvider)
         null => null,
         JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined } => null,
         JsonElement { ValueKind: JsonValueKind.String } element => element.GetString(),
-        JsonElement { ValueKind: JsonValueKind.Number } element => element.TryGetInt64(out var integer) ? integer : element.GetDouble(),
+        JsonElement { ValueKind: JsonValueKind.Number } element => element.TryGetInt64(out var integer) ? (object)integer : element.GetDouble(),
         JsonElement { ValueKind: JsonValueKind.True } => 1L,
         JsonElement { ValueKind: JsonValueKind.False } => 0L,
         JsonElement => null,

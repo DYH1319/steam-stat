@@ -1,3 +1,4 @@
+using ElectronNet.Features.Sync;
 using System.Text.RegularExpressions;
 using ElectronNet.Persistence;
 using Microsoft.Data.Sqlite;
@@ -322,8 +323,16 @@ internal static partial class SemanticSchema
         new("v_together", SemanticTier.Friends, $"""
             SELECT t.session_id, t.steam_id, t.friend_steam_id, t.app_id, t.start_time, t.end_time,
                    t.seconds, t.confirmed_seconds, {LogicalDay("t.start_time")} AS logical_day
-            FROM together_record t
-            WHERE t.app_id {NotFiltered}
+            FROM together_record t JOIN use_app_record s ON s.id = t.session_id
+            WHERE s.end_time IS NOT NULL AND t.app_id {NotFiltered}
+              AND NOT EXISTS (
+                SELECT 1 FROM sync_together r WHERE r.session_uid = s.sync_uid AND r.friend_steam_id = t.friend_steam_id
+              )
+            UNION ALL
+            SELECT s.id, s.steam_id, r.friend_steam_id, s.app_id, r.start_time, r.end_time,
+                   r.seconds, r.confirmed_seconds, {LogicalDay("r.start_time")}
+            FROM sync_together r JOIN use_app_record s ON s.sync_uid = r.session_uid
+            WHERE s.end_time IS NOT NULL AND s.app_id {NotFiltered}
             """),
         new("v_friend_since", SemanticTier.Friends, $"""
             SELECT {string.Format(SteamIdOfAccount, "f.account_name")} AS steam_id, f.friend_steam_id, f.friend_since
@@ -419,6 +428,7 @@ internal static partial class SemanticSchema
               PRIMARY KEY (app_id, kind)
             ) WITHOUT ROWID
             """, cancellationToken).ConfigureAwait(false);
+        await SyncArchiveSchema.EnsureTablesAsync(connection, cancellationToken).ConfigureAwait(false);
         await DropViewsAsync(connection, cancellationToken).ConfigureAwait(false);
         foreach (var view in Views)
             await SqliteSchema.ExecuteAsync(connection, $"CREATE VIEW {view.Name} AS\n{view.Sql}", cancellationToken).ConfigureAwait(false);

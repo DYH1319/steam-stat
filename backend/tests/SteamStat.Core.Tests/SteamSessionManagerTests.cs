@@ -5,7 +5,9 @@ using SteamKit2;
 using SteamKit2.Internal;
 using SteamStat.Core.Events;
 using SteamStat.Core.Features.Login;
+using SteamStat.Core.Http;
 using SteamStat.Core.Platform;
+using SteamStat.Core.Settings;
 using SteamStat.Core.Steam.Session;
 using SteamStat.Core.Steam.Session.Internal;
 
@@ -115,6 +117,22 @@ public sealed class SteamSessionManagerTests
         fixture.Events.Where(message => message is SteamSessionReconnected or SteamSessionReady)
             .TakeLast(2).Select(message => message.GetType().Name)
             .Should().Equal(nameof(SteamSessionReconnected), nameof(SteamSessionReady));
+    }
+
+    [Test]
+    public async Task NetworkProxyChange_ReplacesReadyConnectionWithoutConsumingQuickDropLimit()
+    {
+        var fixture = new ManagerFixture(EResult.OK, EResult.OK);
+        var network = new TestNetworkController();
+        await using var manager = fixture.CreateManager(maxQuickDrops: 1, networkController: network);
+        (await manager.StartSessionAsync("alice", "token", null, true)).Success.Should().BeTrue();
+
+        network.Apply(new NetworkSettings { ProxyMode = "custom", ProxyUrl = "127.0.0.1:7890" });
+        await WaitUntilAsync(() => fixture.Events.OfType<SteamSessionReconnected>().Any());
+
+        fixture.Factory.Created.Should().HaveCount(2);
+        fixture.Factory.Created[0].StopCalls.Should().BeGreaterThan(0);
+        manager.GetSessionStatuses().Single().State.Should().Be(SteamSessionState.Ready);
     }
 
     [Test]
@@ -344,6 +362,19 @@ public sealed class SteamSessionManagerTests
         manager.GetSessionStatuses().Single().ReconnectAttempt.Should().Be(2);
     }
 
+    private sealed class TestNetworkController : ISteamNetworkController
+    {
+        public SteamNetworkProfile Current { get; private set; } = SteamNetworkProfile.Default;
+        public bool StartupCnOptimized => false;
+        public event Action<SteamNetworkProfile>? Changed;
+
+        public void Apply(NetworkSettings? settings)
+        {
+            Current = SteamNetworkProfile.FromSettings(settings, out _);
+            Changed?.Invoke(Current);
+        }
+    }
+
     private sealed class ManagerFixture(params EResult[] results)
     {
         private readonly FakeTokenStore _tokens = new();
@@ -352,7 +383,8 @@ public sealed class SteamSessionManagerTests
         public FakeNetworkAvailability Network { get; } = new();
         public IReadOnlyList<object> Events => EventBus.Events;
 
-        public SteamSessionManager CreateManager(int maxAttempts = 3, int maxQuickDrops = 4)
+        public SteamSessionManager CreateManager(int maxAttempts = 3, int maxQuickDrops = 4,
+            ISteamNetworkController? networkController = null)
         {
             var credentials = new SteamCredentialStore(
                 _tokens, new PrefixSecretStore(), TimeProvider.System, NullLogger<SteamCredentialStore>.Instance);
@@ -363,7 +395,8 @@ public sealed class SteamSessionManagerTests
                 Network,
                 new SteamReconnectPolicy(new SteamResultClassifier(), maxAttempts, TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero, maxQuickDrops: maxQuickDrops, logOnRetryDelay: TimeSpan.Zero),
                 TimeProvider.System,
-                NullLogger<SteamSessionManager>.Instance);
+                NullLogger<SteamSessionManager>.Instance,
+                networkController);
         }
     }
 

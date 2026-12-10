@@ -1,3 +1,4 @@
+using ElectronNet.Features.Semantic;
 using ElectronNet.Features.Sync;
 using ElectronNet.Hosting;
 using ElectronNet.Infrastructure;
@@ -12,6 +13,7 @@ using SteamStat.Contracts.Ipc;
 using SteamStat.Core.Environment;
 using SteamStat.Core.Events;
 using SteamStat.Core.Platform;
+using SteamStat.Core.Settings;
 using SteamStat.Core.Sync;
 
 namespace ElectronNet.Tests.Features.Sync;
@@ -287,7 +289,7 @@ public sealed class SyncServiceTests
     {
         var statements = SyncSchema.TriggerStatements().ToList();
         statements.Should().OnlyContain(statement => statement.Sql.Contains("IF NOT EXISTS"));
-        SyncSchema.Tables.Select(spec => spec.Table).Should().NotContain(["steam_login_token", "nintendo_credential", "exchange_card", "together_record", "screenshot_archive", "steam_user"]);
+        SyncSchema.Tables.Select(spec => spec.Table).Should().NotContain(["steam_login_token", "nintendo_credential", "together_record", "steam_user", "sync_preference"]);
         statements.Select(statement => statement.Table).Distinct().Should().BeEquivalentTo(SyncSchema.Tables.Select(spec => spec.Table));
     }
 
@@ -336,6 +338,123 @@ public sealed class SyncServiceTests
         }
     }
 
+    [Test]
+    public async Task TwoDevices_ShareArchivesReadStateAndLiveSessionsAndClaimOneNotification()
+    {
+        var a = Track(await TestDevice.CreateAsync(Path.Combine(_root, "a"), "device-a"));
+        var b = Track(await TestDevice.CreateAsync(Path.Combine(_root, "b"), "device-b"));
+        var view = new SyncSavedViewDto { Id = "vLibrary", Payload = """{"name":"Co-op","filter":{"match":"all","conditions":[]},"updatedAt":1}""" };
+        await a.Sync.ImportSavedViewsAsync(new SyncSavedViewImportRequest { Views = [view] });
+        await using (var db = await a.Factory.CreateDbContextAsync())
+        {
+            var session = new UseAppRecord { AppId = 570, SteamId = "765", StartTime = 1000, EndTime = 4600, Duration = 3600, DeviceId = a.Id, AutoTags = 8 };
+            db.UseAppRecordTable.Add(session);
+            var now = (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            db.UseAppRecordTable.Add(new UseAppRecord
+            {
+                AppId = 730, SteamId = "765", StartTime = now - 90, LastHeartbeat = now, DeviceId = a.Id
+            });
+            db.YearInReviewTable.Add(new YearInReviewRecord { SteamId = "765", Year = 2025, Result = "OK", Payload = [1, 2, 3] });
+            db.CommunityCommentTable.Add(new CommunityCommentRecord
+            {
+                SteamId = "765", CommentId = "comment", AuthorName = "Author", PostedAt = 2000, Text = "Comment"
+            });
+            db.WeeklyIssueTable.Add(new WeeklyIssue
+            {
+                IssueKey = "2026-11-02", Number = 1, FromDay = "2026-11-02", ToDay = "2026-11-08", GeneratedAt = 5000,
+                Payload = """{"editorial":{"text":"Published"}}"""
+            });
+            await db.SaveChangesAsync();
+            db.TogetherRecordTable.Add(new TogetherRecord
+            {
+                SessionId = session.Id, SteamId = "765", FriendSteamId = "766", AppId = 570,
+                StartTime = 2000, EndTime = 2100, Seconds = 100, ConfirmedSeconds = 50
+            });
+            await db.SaveChangesAsync();
+        }
+        await using (var db = await b.Factory.CreateDbContextAsync())
+        {
+            // 占用 A 上使用的本地会话 ID，远端记录仍应关联到正确的一局。
+            db.UseAppRecordTable.Add(new UseAppRecord { AppId = 730, SteamId = "765", StartTime = 9000, DeviceId = b.Id });
+            await db.SaveChangesAsync();
+        }
+
+        (await a.Sync.SetupAsync(Setup(_shared, Passphrase))).Success.Should().BeTrue();
+        (await a.Sync.RunAsync("test")).Should().BeNull();
+        (await b.Sync.SetupAsync(Setup(_shared, Passphrase))).Success.Should().BeTrue();
+        (await b.Sync.RunAsync("test")).Should().BeNull();
+
+        var ongoing = (await b.Sync.ReadRemoteSessionsAsync()).Should().ContainSingle().Which;
+        ongoing.DeviceId.Should().Be(a.Id);
+        ongoing.DeviceName.Should().Be(Environment.MachineName);
+        ongoing.AppId.Should().Be(730);
+        using (var db = await b.Factory.CreateDbContextAsync())
+            (await db.UseAppRecordTable.CountAsync(row => row.EndTime == null)).Should().Be(1);
+        var notice = new SyncNotificationClaimRequest { Key = "report:weekly:weekly:2026-11-02" };
+        (await Task.WhenAll(a.Sync.ClaimNotificationAsync(notice), b.Sync.ClaimNotificationAsync(notice)))
+            .Count(accepted => accepted).Should().Be(1);
+        (await a.Sync.ClaimNotificationAsync(notice)).Should().BeFalse();
+        await using (var db = await a.Factory.CreateDbContextAsync())
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var friend = new SteamFriendDto
+            {
+                SteamId = "766", PersonaName = "Friend", PersonaState = 1, PersonaStateFlags = 0, Relationship = 3,
+                GameName = "Test", GameId = "570", AvatarHash = "", LastLogOff = 0, LastLogOn = 0, RichPresence = "", Nickname = ""
+            };
+            var remote = new SteamFriendsDataDto("alice", friend with { SteamId = "765" }, [friend], (int)now);
+            var payload = System.Text.Json.JsonSerializer.Serialize(remote, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO sync_friend_snapshot (account_id, device_id, observed_at, payload)
+                VALUES ({"765"}, {a.Id}, {now}, {payload})
+                """);
+            (await a.Sync.RunAsync("presence")).Should().BeNull();
+            (await b.Sync.RunAsync("presence")).Should().BeNull();
+            await using var recipient = await b.Factory.CreateDbContextAsync();
+            await recipient.Database.OpenConnectionAsync();
+            var connection = (SqliteConnection)recipient.Database.GetDbConnection();
+            var empty = new SteamFriendsResultDto { Status = "failure", Accounts = [], Resources = [] };
+            var fresh = await SyncLiveData.MergeFriendsAsync(connection, empty, [], now, default);
+            fresh.Accounts.Single().Friends.Single().GameId.Should().Be("570");
+            var expired = await SyncLiveData.MergeFriendsAsync(connection, empty, [], now + 181, default);
+            expired.Accounts.Single().Friends.Single().PersonaState.Should().Be(0);
+        }
+        (await b.Sync.ListSavedViewsAsync()).Should().ContainSingle().Which.Should().Be(view);
+        await using (var db = await b.Factory.CreateDbContextAsync())
+        {
+            var issue = await db.WeeklyIssueTable.SingleAsync();
+            (await db.YearInReviewTable.SingleAsync()).Payload.Should().Equal((byte)1, (byte)2, (byte)3);
+            (await db.CommunityCommentTable.SingleAsync()).Text.Should().Be("Comment");
+            (await db.UseAppRecordTable.SingleAsync(record => record.AppId == 570)).AutoTags.Should().Be(8);
+            issue.ReadAt.Should().BeNull();
+            issue.Payload.Should().Contain("Published");
+            await db.WeeklyIssueTable.ExecuteUpdateAsync(update => update.SetProperty(row => row.ReadAt, 7000L));
+            await db.Database.OpenConnectionAsync();
+            var connection = (SqliteConnection)db.Database.GetDbConnection();
+            await SemanticSchema.InstallAsync(connection, new AppSettings());
+            await using var query = connection.CreateCommand();
+            query.CommandText = "SELECT t.session_id FROM v_together t WHERE t.friend_steam_id = '766' AND t.app_id = 570 AND t.seconds = 100";
+            var remoteSessionId = await db.UseAppRecordTable.Where(row => row.AppId == 570).Select(row => row.Id).SingleAsync();
+            (await query.ExecuteScalarAsync()).Should().Be((long)remoteSessionId);
+        }
+
+        await b.Sync.SetSavedViewAsync(view with { Payload = null });
+        (await b.Sync.RunAsync("test")).Should().BeNull();
+        (await a.Sync.RunAsync("test")).Should().BeNull();
+        (await a.Sync.ListSavedViewsAsync()).Should().BeEmpty();
+        await using (var db = await a.Factory.CreateDbContextAsync())
+        {
+            await db.UseAppRecordTable.Where(record => record.AppId == 730).ExecuteUpdateAsync(setters => setters
+                .SetProperty(record => record.EndTime, record => record.LastHeartbeat)
+                .SetProperty(record => record.Duration, 90));
+        }
+        (await a.Sync.RunAsync("test")).Should().BeNull();
+        (await b.Sync.RunAsync("test")).Should().BeNull();
+        (await b.Sync.ReadRemoteSessionsAsync()).Should().BeEmpty();
+        await using (var db = await a.Factory.CreateDbContextAsync())
+            (await db.WeeklyIssueTable.SingleAsync()).ReadAt.Should().Be(7000);
+    }
+
     private TestDevice Track(TestDevice device)
     {
         _services.Add(device.Sync);
@@ -367,12 +486,13 @@ public sealed class SyncServiceTests
                 await db.SaveChangesAsync();
             }
             var deviceService = new DeviceService(factory, TimeProvider.System, NullLogger<DeviceService>.Instance);
+            var environment = new AppEnvironment(false, "en-US", false, paths, "4.2.0");
             var sync = new SyncService(
                 paths,
                 new SyncConfigStore(paths, new FakeSecretStore(), NullLogger<SyncConfigStore>.Instance),
                 new FakeHttpClientFactory(),
                 deviceService,
-                new AppEnvironment(false, "en-US", false, paths, "4.2.0"),
+                environment,
                 new NoShellLauncher(),
                 new NullEventBus(),
                 TimeProvider.System,

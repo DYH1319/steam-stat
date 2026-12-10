@@ -4,8 +4,11 @@ using ElectronNet.Hosting;
 using ElectronNet.Infrastructure;
 using ElectronNet.Persistence;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SteamStat.Contracts.Ipc;
+using SteamStat.Core.Features.Friends;
+using SteamStat.Core.Steam.Session;
 using SteamStat.Core.Environment;
 using SteamStat.Core.Events;
 using SteamStat.Core.Sync;
@@ -13,6 +16,7 @@ using SteamStat.Core.Sync;
 namespace ElectronNet.Services;
 
 internal sealed record SyncProgressChanged(SyncStatusDto Status);
+internal sealed record SyncArchiveChanged(SyncArchiveChangedDto Changes);
 
 /// <summary>本机写出了新的同步段（自建服务端据此通知其他设备立即拉取）。</summary>
 public sealed record SyncSegmentsWritten(string DeviceId, int Count);
@@ -47,7 +51,8 @@ internal sealed class SyncService(
     IEventBus eventBus,
     TimeProvider timeProvider,
     ILogger<SyncService> logger,
-    IServerSyncStorageFactory? serverStorage = null) : IEventHandler<UsageSessionEnded>, IDisposable
+    IServerSyncStorageFactory? serverStorage = null,
+    IServiceProvider? services = null) : IEventHandler<UsageSessionEnded>, IDisposable
 {
     internal const string HttpClientName = "Sync";
     internal const int CompactThreshold = 200;
@@ -55,7 +60,7 @@ internal sealed class SyncService(
     private const int MinPassphraseLength = 8;
     private static readonly TimeSpan InitialDelay = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(5);
-    private const int RegularTicks = 12;
+    private const int RegularTicks = 6;
     private static readonly TimeSpan ServerBackendPushDelay = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan SessionEndDelay = TimeSpan.FromMinutes(2);
 
@@ -142,6 +147,10 @@ internal sealed class SyncService(
             {
                 Interlocked.Exchange(ref _dueAt, 0);
                 _ = RunInBackgroundAsync("schedule");
+            }
+            else if (now - Interlocked.Read(ref _lastRunEndedAt) >= RegularTicks * TickInterval.TotalSeconds)
+            {
+                _ = RunInBackgroundAsync("presence");
             }
         }
         catch (Exception exception)
@@ -576,7 +585,7 @@ internal sealed class SyncService(
         try
         {
             SetProgress("running", "pull", 0, 0);
-            error = await RunCoreAsync(cancellation.Token).ConfigureAwait(false);
+            error = await RunCoreAsync(trigger == "presence", cancellation.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -594,7 +603,9 @@ internal sealed class SyncService(
                 await using var connection = await OpenAsync(CancellationToken.None).ConfigureAwait(false);
                 await using var command = connection.CreateCommand();
                 command.CommandText = error == null
-                    ? "UPDATE sync_control SET last_sync_at = $now, last_error = NULL WHERE id = 1"
+                    ? trigger == "presence"
+                        ? "UPDATE sync_control SET last_error = NULL WHERE id = 1"
+                        : "UPDATE sync_control SET last_sync_at = $now, last_error = NULL WHERE id = 1"
                     : "UPDATE sync_control SET last_error = $error WHERE id = 1 AND enabled = 1";
                 command.Parameters.AddWithValue("$now", timeProvider.GetUtcNow().ToUnixTimeSeconds());
                 command.Parameters.AddWithValue("$error", error ?? (object)DBNull.Value);
@@ -611,7 +622,7 @@ internal sealed class SyncService(
         }
         if (error is null or "notConfigured")
         {
-            if (trigger is "realtime" or "remote") logger.LogDebug("Sync finished ({Trigger})", trigger);
+            if (trigger is "realtime" or "remote" or "presence") logger.LogDebug("Sync finished ({Trigger})", trigger);
             else logger.LogInformation("Sync finished ({Trigger})", trigger);
         }
         if (Interlocked.Exchange(ref _runAgain, 0) == 1 && error is not ("cancelled" or "notConfigured" or "locked"))
@@ -619,7 +630,7 @@ internal sealed class SyncService(
         return error;
     }
 
-    private async Task<string?> RunCoreAsync(CancellationToken cancellationToken)
+    private async Task<string?> RunCoreAsync(bool liveOnly, CancellationToken cancellationToken)
     {
         var config = configStore.Read();
         if (config == null) return "notConfigured";
@@ -630,6 +641,8 @@ internal sealed class SyncService(
         await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
         var control = await ReadControlAsync(connection, cancellationToken).ConfigureAwait(false);
         if (!control.Enabled) return "notConfigured";
+        await SyncArchiveSchema.UpgradeAsync(connection, cancellationToken).ConfigureAwait(false);
+        control = await ReadControlAsync(connection, cancellationToken).ConfigureAwait(false);
 
         using var http = httpClientFactory.CreateClient(HttpClientName);
         var storage = CreateStorage(config, secrets, http);
@@ -645,6 +658,15 @@ internal sealed class SyncService(
             .Where(item => item.Parsed != null)
             .Select(item => (item.Key, item.Parsed!.Value.DeviceId, item.Parsed.Value.Seq))
             .ToList();
+
+        var now = timeProvider.GetUtcNow().ToUnixTimeSeconds();
+        await SyncLiveData.CaptureSessionsAsync(connection, me, now, cancellationToken).ConfigureAwait(false);
+        if (!liveOnly)
+            await SyncImportHistory.CaptureAsync(connection, me, cancellationToken).ConfigureAwait(false);
+        // 好友采集依赖服务端租约，租约服务也依赖同步。运行时取用，避免构造阶段形成环。
+        if (services?.GetService<SteamFriendsService>() is { } friends
+            && services.GetService<ISteamSessionManager>() is { } steamSessions)
+            await SyncLiveData.CaptureFriendsAsync(connection, friends, steamSessions, me, now, cancellationToken).ConfigureAwait(false);
 
         // ---------------- 拉取
         var cursors = await ReadCursorsAsync(connection, cancellationToken).ConfigureAwait(false);
@@ -676,6 +698,14 @@ internal sealed class SyncService(
                 .ConfigureAwait(false);
             foreach (var change in decoded.Changes) appliedTables.Add(change.Table);
         }
+        var savedViewsChanged = appliedTables.Contains("sync_saved_view");
+        var weeklyChanged = appliedTables.Contains("weekly_issue");
+        var friendsChanged = appliedTables.Contains("sync_friend_snapshot");
+        if (savedViewsChanged || weeklyChanged || friendsChanged)
+            await PublishQuietlyAsync(new SyncArchiveChanged(new SyncArchiveChangedDto
+            {
+                SavedViews = savedViewsChanged, Weekly = weeklyChanged, Friends = friendsChanged
+            })).ConfigureAwait(false);
         if (appliedTables.Count > 0) await PublishQuietlyAsync(new SyncChangesApplied(appliedTables)).ConfigureAwait(false);
         await RefreshDeviceInfoAsync(connection, storage, masterKey, segments.Select(item => item.DeviceId).Where(id => id != me).Distinct(), cancellationToken).ConfigureAwait(false);
 
@@ -724,15 +754,15 @@ internal sealed class SyncService(
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var (changes, maxSeq) = await engine.ReadOutboxAsync(connection, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var (changes, maxSeq) = await engine.ReadOutboxAsync(connection, cancellationToken: cancellationToken, liveOnly: liveOnly).ConfigureAwait(false);
             if (maxSeq == 0) break;
             if (changes.Count > 0) await WriteSegmentAsync("changes", changes).ConfigureAwait(false);
-            await SyncEngine.ClearOutboxAsync(connection, maxSeq, cancellationToken).ConfigureAwait(false);
+            await SyncEngine.ClearOutboxAsync(connection, maxSeq, cancellationToken, liveOnly).ConfigureAwait(false);
         }
 
         // ---------------- 压缩：本机段太多时写一份快照，删除之前的段
         var sinceSnapshot = own.Count(value => value > control.SnapshotSeq) + written.Count;
-        if (snapshotStart == null && sinceSnapshot > CompactSegments)
+        if (!liveOnly && snapshotStart == null && sinceSnapshot > CompactSegments)
         {
             SetProgress("running", "compact", 0, 0);
             await WriteSnapshotAsync().ConfigureAwait(false);
@@ -804,6 +834,69 @@ internal sealed class SyncService(
     }
 
     #endregion
+
+    internal async Task<IReadOnlyList<SessionImportBatchDto>> MergeImportHistoryAsync(
+        IReadOnlyList<SessionImportBatchDto> local, CancellationToken cancellationToken = default)
+    {
+        if (configStore.Read() == null) return local;
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        return await SyncImportHistory.MergeAsync(connection, local, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task<bool> ClaimNotificationAsync(SyncNotificationClaimRequest request, CancellationToken cancellationToken = default)
+    {
+        var config = configStore.Read();
+        if (config == null) return true;
+        var secrets = configStore.ReadSecrets(config);
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        var control = await ReadControlAsync(connection, cancellationToken).ConfigureAwait(false);
+        if (!control.Enabled) return true;
+        if (secrets.MasterKey == null || string.IsNullOrWhiteSpace(control.VaultId))
+            throw new IOException("The sync vault is not available for notification delivery.");
+        var digest = HMACSHA256.HashData(secrets.MasterKey,
+            System.Text.Encoding.UTF8.GetBytes($"notice:{control.VaultId}:{request.Key}"));
+        using var http = httpClientFactory.CreateClient(HttpClientName);
+        var storage = CreateStorage(config, secrets, http);
+        return await storage.TryCreateAsync($"notices/{Convert.ToHexStringLower(digest)}.ssec",
+            RandomNumberGenerator.GetBytes(32), cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task<IReadOnlyList<CurrentSessionDto>> ReadRemoteSessionsAsync(CancellationToken cancellationToken = default)
+    {
+        if (configStore.Read() == null) return [];
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        return await SyncLiveData.ReadSessionsAsync(connection, timeProvider.GetUtcNow().ToUnixTimeSeconds(), cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task<SteamFriendsResultDto> MergeFriendsAsync(SteamFriendsResultDto local, CancellationToken cancellationToken = default)
+    {
+        if (configStore.Read() == null || services?.GetService<ISteamSessionManager>() is not { } steamSessions) return local;
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        return await SyncLiveData.MergeFriendsAsync(connection, local, steamSessions.GetLoggedInUsers(),
+            timeProvider.GetUtcNow().ToUnixTimeSeconds(), cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task<IReadOnlyList<SyncSavedViewDto>> ListSavedViewsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        return await SyncSavedViews.ListAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task<bool> SetSavedViewAsync(SyncSavedViewDto view, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        if (!await SyncSavedViews.SetAsync(connection, view, cancellationToken).ConfigureAwait(false)) return false;
+        await PublishQuietlyAsync(new SyncArchiveChanged(new SyncArchiveChangedDto { SavedViews = true })).ConfigureAwait(false);
+        return true;
+    }
+
+    internal async Task<bool> ImportSavedViewsAsync(SyncSavedViewImportRequest request, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        if (await SyncSavedViews.ImportAsync(connection, request.Views, cancellationToken).ConfigureAwait(false))
+            await PublishQuietlyAsync(new SyncArchiveChanged(new SyncArchiveChangedDto { SavedViews = true })).ConfigureAwait(false);
+        return true;
+    }
 
     #region 本机状态
 

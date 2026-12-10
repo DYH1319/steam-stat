@@ -16,7 +16,11 @@ internal enum SyncApplyMode
     /// <summary>
     /// 好友档案的事件：服务端和桌面端交接采集的几十秒里可能各记一条，相近时间（±2 分钟）的同一变化视为同一条。
     /// </summary>
-    FriendRecord
+    FriendRecord,
+    WeeklyIssue,
+    Together,
+    RecordingMedia,
+    Screenshot
 }
 
 /// <summary>
@@ -44,10 +48,8 @@ internal sealed record SyncTableSpec(
 }
 
 /// <summary>
-/// 同步范围（第十节：会话 + 成就 / 游戏库 / 资料档案，以及愿望单、账单、自己写的评测和指南、人生事件和时光胶囊、游戏规划，
-/// 以及好友档案：状态变化、游戏内状态、大厅与服务器、观测窗口、追踪名单、成为好友的时间、追踪好友的游戏库与成就进度）与变更捕获触发器。
-/// 好友档案进同步是为了自建服务端：服务端 7x24 记录，各设备经同步拿到同一份档案。
-/// Steam 与任天堂的凭证、别人的留言、交换卡、一起玩（各设备自己算）、截图索引、存档备份与本地安装状态不参与同步。
+/// 同步已结束的会话、正在游玩的设备状态、好友快照、用户档案及已发布周刊。
+/// 应用设置、登录凭证、设备本地路径和媒体文件不参与同步。
 /// 触发器在运行时幂等安装（不放进 EF 迁移）：以后的迁移若重建了某张表，下次启动会自动补回。
 /// </summary>
 internal static class SyncSchema
@@ -62,10 +64,17 @@ internal static class SyncSchema
             PropagateDeletes: false, SyncApplyMode.AppMetadata),
         new("use_app_record", ["sync_uid"],
             ["sync_uid", "app_id", "steam_id", "start_time", "end_time", "duration", "last_heartbeat", "idle_duration",
-             "foreground_duration", "device_id", "source", "end_reason", "note", "tags", "updated_at"],
+             "foreground_duration", "device_id", "source", "end_reason", "note", "tags", "auto_tags", "build_id", "updated_at"],
             PropagateDeletes: true, CaptureFilter: "{row}.end_time IS NOT NULL",
             ChangeColumns: ["app_id", "steam_id", "start_time", "end_time", "duration", "idle_duration", "foreground_duration",
-                            "device_id", "source", "end_reason", "note", "tags", "updated_at", "sync_uid"]),
+                            "device_id", "source", "end_reason", "note", "tags", "auto_tags", "build_id", "updated_at", "sync_uid"]),
+        new("sync_saved_view", ["view_id"], ["view_id", "payload"], PropagateDeletes: false),
+        new("weekly_issue", ["kind", "issue_key"],
+            ["kind", "issue_key", "number", "from_day", "to_day", "generated_at", "backfilled", "payload", "read_at"],
+            PropagateDeletes: false, SyncApplyMode.WeeklyIssue),
+        new("sync_together", ["session_uid", "friend_steam_id"],
+            ["session_uid", "friend_steam_id", "start_time", "end_time", "seconds", "confirmed_seconds"],
+            PropagateDeletes: false, SyncApplyMode.Together),
         new("achievement_unlock_archive", ["account_name", "app_id", "internal_name"],
             ["account_name", "steam_id", "app_id", "internal_name", "name", "description", "icon", "hidden", "global_percent", "unlock_time", "recorded_at", "group_id", "archived", "first_global_percent", "first_percent_at"],
             PropagateDeletes: false,
@@ -167,6 +176,70 @@ internal static class SyncSchema
         new("friend_achievement_progress", ["sync_uid"],
             ["sync_uid", "steam_id", "app_id", "unlocked", "total", "observed_at"],
             PropagateDeletes: true),
+        new("sync_live_session", ["session_uid"],
+            ["session_uid", "device_id", "steam_id", "app_id", "start_time", "last_heartbeat", "idle_duration", "ended"],
+            PropagateDeletes: false),
+        new("sync_friend_snapshot", ["account_id", "device_id"],
+            ["account_id", "device_id", "observed_at", "payload"],
+            PropagateDeletes: false),
+        new("friend_playtime_snapshot", ["steam_id", "app_id", "observed_at"],
+            ["steam_id", "app_id", "observed_at", "playtime_minutes"],
+            PropagateDeletes: false),
+        new("family_member", ["family_group_id", "steam_id"],
+            ["family_group_id", "steam_id", "name", "role", "joined_at", "former", "updated_at"],
+            PropagateDeletes: false),
+        new("family_playtime", ["family_group_id", "steam_id", "app_id", "by_owner"],
+            ["family_group_id", "steam_id", "app_id", "by_owner", "first_played", "latest_played", "seconds", "updated_at"],
+            PropagateDeletes: false),
+        new("community_comment", ["steam_id", "comment_id"],
+            ["steam_id", "comment_id", "author_steam_id", "author_name", "posted_at", "text", "first_seen_at",
+             "last_seen_at", "missing_since"],
+            PropagateDeletes: false, ChangeColumns: ["author_steam_id", "author_name", "posted_at", "text", "missing_since"]),
+        new("exchange_card", ["sender_steam_id", "generated_at"],
+            ["sender_steam_id", "generated_at", "sender_name", "year", "imported_at", "payload"],
+            PropagateDeletes: true),
+        new("year_in_review", ["steam_id", "year"],
+            ["steam_id", "year", "fetched_at", "result", "payload"],
+            PropagateDeletes: false),
+        new("cloud_save_trace", ["steam_id", "app_id", "file_key", "written_at"],
+            ["steam_id", "app_id", "file_key", "written_at", "observed_at"],
+            PropagateDeletes: false),
+        new("platform_playtime", ["steam_id", "app_id", "observed_at"],
+            ["steam_id", "app_id", "observed_at", "windows_minutes", "mac_minutes", "linux_minutes", "deck_minutes",
+             "disconnected_minutes", "first_played", "last_played", "first_windows", "first_mac", "first_linux",
+             "first_deck", "last_windows", "last_mac", "last_linux", "last_deck"],
+            PropagateDeletes: false),
+        new("app_build_history", ["app_id", "build_id", "observed_at"],
+            ["app_id", "build_id", "observed_at", "is_baseline"],
+            PropagateDeletes: false),
+        new("app_install_event", ["app_id", "kind", "observed_at"],
+            ["app_id", "kind", "observed_at", "size_on_disk", "build_id"],
+            PropagateDeletes: false),
+        new("app_artifact_event", ["app_id", "kind", "observed_at"],
+            ["app_id", "kind", "observed_at", "before_value", "after_value"],
+            PropagateDeletes: false),
+        new("app_player_count", ["app_id", "day"],
+            ["app_id", "day", "peak", "low", "samples"],
+            PropagateDeletes: false),
+        new("app_store_status", ["app_id"],
+            ["app_id", "visible", "purchasable", "is_free", "price_cents", "review_count", "review_percent", "franchise",
+             "release_date", "delisted_at", "tag_ids", "category_ids", "checked_at"],
+            PropagateDeletes: false),
+        new("store_page_snapshot", ["app_id", "captured_at", "fingerprint"],
+            ["app_id", "captured_at", "fingerprint", "facts"],
+            PropagateDeletes: false),
+        new("recording_timeline", ["account_id", "timeline_id"],
+            ["account_id", "timeline_id", "steam_id", "app_id", "started_at", "duration_ms", "markers", "indexed_at"],
+            PropagateDeletes: false),
+        new("recording_media", ["account_id", "media_id"],
+            ["account_id", "media_id", "steam_id", "kind", "app_id", "started_at", "duration_ms", "size_bytes", "name",
+             "timeline_ids", "markers", "indexed_at", "missing_since"],
+            PropagateDeletes: false, SyncApplyMode.RecordingMedia),
+        new("screenshot_archive", ["account_id", "app_id", "file_name"],
+            ["account_id", "app_id", "file_name", "steam_id", "taken_at", "file_size", "width", "height", "caption", "indexed_at", "palette"],
+            PropagateDeletes: false, SyncApplyMode.Screenshot, ChangeColumns: ["taken_at", "file_size", "width", "height", "caption", "palette"]),
+        new("sync_import_batch", ["device_id", "batch_id"],
+            ["device_id", "batch_id", "file_name", "created_at", "row_count", "reverted"], PropagateDeletes: false),
         // Nintendo：账号（不含登录凭证和本机读取状态）、名称封面、累计值、平台期、日级时长；nintendo_credential 永远不同步
         new("nintendo_account", ["na_id"],
             ["na_id", "nickname", "icon_url", "country", "mine", "linked_at"],
@@ -195,6 +268,7 @@ internal static class SyncSchema
     internal static async Task EnsureTriggersAsync(SqliteConnection connection, CancellationToken cancellationToken = default)
     {
         if (!await SqliteSchema.TableExistsAsync(connection, "sync_control", cancellationToken).ConfigureAwait(false)) return;
+        await SyncArchiveSchema.EnsureTablesAsync(connection, cancellationToken).ConfigureAwait(false);
         await DropStaleUpdateTriggersAsync(connection, cancellationToken).ConfigureAwait(false);
         foreach (var statement in TriggerStatements())
         {
@@ -210,6 +284,7 @@ internal static class SyncSchema
             await SqliteSchema.ExecuteAsync(connection,
                 $"UPDATE {spec.Table} SET sync_uid = lower(hex(randomblob(16))) WHERE sync_uid IS NULL", cancellationToken).ConfigureAwait(false);
         }
+        await SyncArchiveSchema.EnsureTogetherTriggerAsync(connection, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

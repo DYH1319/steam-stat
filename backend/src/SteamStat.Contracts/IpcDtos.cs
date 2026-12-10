@@ -140,6 +140,8 @@ public sealed record CurrentSessionDto
     public required int IdleDuration { get; init; }
     [IpcOptional] public string? AppName { get; init; }
     [IpcOptional] public string? UserPersonaName { get; init; }
+    [IpcOptional] public string? DeviceId { get; init; }
+    [IpcOptional] public string? DeviceName { get; init; }
 }
 
 public sealed record UseAppRecordsDto(
@@ -424,7 +426,8 @@ public sealed record SteamFriendsDataDto(
     string AccountName,
     SteamFriendDto CurrentUser,
     IReadOnlyList<SteamFriendDto> Friends,
-    int LastUpdateTime);
+    int LastUpdateTime,
+    [property: IpcOptional, IpcNumber] long? SyncExpiresAt = null);
 
 [IpcTypeName("SteamFriendInfo")]
 public sealed record SteamFriendDto
@@ -1168,12 +1171,22 @@ public sealed record NetworkDiagnosticsDto
     [IpcOptional] public string? ProxyUrl { get; init; }
     /// <summary>访问 Steam 商店实际使用的代理（scheme://host:port）；直连为空。</summary>
     [IpcOptional] public string? EffectiveProxy { get; init; }
+    [IpcOptional, IpcStringValues("platform", "environment", "environmentNative", "gsettings", "gsettingsNone", "gsettingsAuto", "gsettingsInvalid", "gsettingsUnavailable")]
+    public string? SystemProxySource { get; init; }
+    [IpcOptional] public IReadOnlyList<ChromiumProxyRouteDto>? ChromiumRoutes { get; init; }
     public required bool CnOptimized { get; init; }
     /// <summary>当前进程是否已按国内优化放宽超时（启动时固化，切换模式后需重启）。</summary>
     public required bool CnTimeoutsActive { get; init; }
     [IpcStringValues("tcp", "webSocket")] public required string CmTransport { get; init; }
     public required IReadOnlyList<NetworkProbeDto> Probes { get; init; }
     public required IReadOnlyList<NetworkFailureDto> RecentFailures { get; init; }
+}
+
+public sealed record ChromiumProxyRouteDto
+{
+    [IpcStringValues("renderer", "nintendo", "updater")] public required string Session { get; init; }
+    public required string Url { get; init; }
+    [IpcOptional] public string? Route { get; init; }
 }
 
 public sealed record NetworkProbeDto
@@ -1497,6 +1510,7 @@ public sealed record SessionImportBatchDto
     public required int CreatedAt { get; init; }
     public required int RowCount { get; init; }
     public required int RemainingCount { get; init; }
+    [IpcOptional] public string? DeviceName { get; init; }
 }
 
 public sealed record SessionImportBatchDeleteRequest

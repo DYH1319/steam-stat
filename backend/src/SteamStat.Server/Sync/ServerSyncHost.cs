@@ -98,6 +98,10 @@ internal sealed class ServerSyncHost(
         return Task.CompletedTask;
     }
 
+    internal static bool IsNoticeKey(string key)
+        => key is { Length: 77 } && key.StartsWith("notices/", StringComparison.Ordinal)
+            && key.EndsWith(".ssec", StringComparison.Ordinal) && key.AsSpan(8, 64).ToString().All(char.IsAsciiHexDigit);
+
     /// <summary>设备只能写自己目录下的对象，以及保险库文件（创建同步、修改口令）。</summary>
     internal static bool CanWrite(string deviceId, string key)
         => key == SyncVaultFile.Key || key.StartsWith($"devices/{deviceId}/", StringComparison.Ordinal);

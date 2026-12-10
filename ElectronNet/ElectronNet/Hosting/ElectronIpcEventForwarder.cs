@@ -18,6 +18,7 @@ internal sealed class ElectronIpcEventForwarder(
     IEventHandler<TrayCommandIssued>,
     IEventHandler<Services.SaveBackupProgressChanged>,
     IEventHandler<Services.SyncProgressChanged>,
+    IEventHandler<Services.SyncArchiveChanged>,
     IEventHandler<Services.TaskProgressChanged>,
     IEventHandler<Services.WeeklyIssuePublished>,
     IEventHandler<Services.PreviouslyOnReady>,
@@ -49,7 +50,7 @@ internal sealed class ElectronIpcEventForwarder(
     public Task HandleAsync(Services.AssistantProgressChanged message, CancellationToken cancellationToken)
         => SendAsync(AssistantIpc.Progress, message.Progress, cancellationToken);
 
-    /// <summary>主窗口是设置的来源，只需要告诉独立窗口</summary>
+    /// <summary>主窗口是设置的来源，只需要告诉独立窗口。</summary>
     public Task HandleAsync(AppSettingsChanged message, CancellationToken cancellationToken)
     {
         SendToPopouts(SettingIpc.Changed, [message.Settings]);
@@ -67,6 +68,9 @@ internal sealed class ElectronIpcEventForwarder(
 
     public Task HandleAsync(Services.TaskProgressChanged message, CancellationToken cancellationToken)
         => SendAsync(TaskIpc.Progress, message.Status, cancellationToken);
+
+    public Task HandleAsync(Services.SyncArchiveChanged message, CancellationToken cancellationToken)
+        => SendAsync(SyncIpc.ArchiveChanged, message.Changes, cancellationToken);
 
     public Task HandleAsync(Services.SyncProgressChanged message, CancellationToken cancellationToken)
         => SendAsync(SyncIpc.Progress, message.Status, cancellationToken);
