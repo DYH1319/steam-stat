@@ -730,7 +730,6 @@ internal sealed class SyncService(
 
         async Task WriteSnapshotAsync()
         {
-            var outboxAtStart = await SqliteSchema.ScalarLongAsync(connection, "SELECT IFNULL(MAX(seq), 0) FROM sync_outbox", cancellationToken).ConfigureAwait(false);
             snapshotStart = seq + 1;
             var any = false;
             // 快照用独立的只读连接读取：读语句会一直开着并横跨每次上传，若与写版本共用连接，
@@ -743,7 +742,7 @@ internal sealed class SyncService(
                 any = true;
             }
             if (!any) await WriteSegmentAsync("snapshot", []).ConfigureAwait(false);
-            await SyncEngine.ClearOutboxAsync(connection, outboxAtStart, cancellationToken).ConfigureAwait(false);
+            // 快照只包含已有版本的删除标记。待发队列里的变更仍由分段发送，避免快照清掉尚未记录版本的删除。
             await using var mark = connection.CreateCommand();
             mark.CommandText = "UPDATE sync_control SET full_export_done = 1, snapshot_seq = $seq WHERE id = 1";
             mark.Parameters.AddWithValue("$seq", seq);

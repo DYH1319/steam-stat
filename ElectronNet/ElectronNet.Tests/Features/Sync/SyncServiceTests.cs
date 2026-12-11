@@ -158,6 +158,34 @@ public sealed class SyncServiceTests
     }
 
     [Test]
+    public async Task FullExport_KeepsPendingDeletesForOtherDevices()
+    {
+        var a = Track(await TestDevice.CreateAsync(Path.Combine(_root, "a"), "device-a"));
+        var b = Track(await TestDevice.CreateAsync(Path.Combine(_root, "b"), "device-b"));
+        await using (var db = await a.Factory.CreateDbContextAsync())
+        {
+            db.UseAppRecordTable.Add(new UseAppRecord { AppId = 570, SteamId = "765", StartTime = 1000, EndTime = 1600, Duration = 600, DeviceId = a.Id });
+            await db.SaveChangesAsync();
+        }
+        (await a.Sync.SetupAsync(Setup(_shared, Passphrase))).Success.Should().BeTrue();
+        (await a.Sync.RunAsync("test")).Should().BeNull();
+        (await b.Sync.SetupAsync(Setup(_shared, Passphrase))).Success.Should().BeTrue();
+        (await b.Sync.RunAsync("test")).Should().BeNull();
+        await using var remote = await b.Factory.CreateDbContextAsync();
+        (await remote.UseAppRecordTable.CountAsync()).Should().Be(1);
+
+        await using (var db = await a.Factory.CreateDbContextAsync())
+        {
+            await db.UseAppRecordTable.ExecuteDeleteAsync();
+            // 模拟旧版本升级，下一次同步先写全量快照。
+            await db.Database.ExecuteSqlRawAsync("DELETE FROM sync_expanded_archive");
+        }
+        (await a.Sync.RunAsync("test")).Should().BeNull();
+        (await b.Sync.RunAsync("test")).Should().BeNull();
+        (await remote.UseAppRecordTable.CountAsync()).Should().Be(0);
+    }
+
+    [Test]
     public async Task Compaction_ReplacesOldSegmentsWithASnapshotThatNewDevicesCanReadAlone()
     {
         var a = Track(await TestDevice.CreateAsync(Path.Combine(_root, "a"), "device-a"));
