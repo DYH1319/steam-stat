@@ -111,6 +111,29 @@ public sealed class SaveAnalysisTests
     }
 
     [Test]
+    public void Locator_OnlySearchesImmediateSaveFoldersWhenRequested()
+    {
+        var farm = Path.Combine(_root, "Saves", "Farm_123");
+        var nested = Path.Combine(farm, "Nested");
+        Directory.CreateDirectory(nested);
+        File.WriteAllText(Path.Combine(farm, "SaveGameInfo"), "<Farmer />");
+        File.WriteAllText(Path.Combine(farm, "SaveGameInfo_old"), "backup");
+        File.WriteAllText(Path.Combine(nested, "SaveGameInfo"), "not an immediate slot");
+        var manifest = SaveAnalysisManifestLoader.Parse("""
+            {
+              "id": "farm-save", "version": "1.0.0", "apiVersion": 1, "name": "Farm", "appIds": [413150], "entry": "parser.js",
+              "locations": [{ "id": "local", "root": "home", "path": "Saves", "searchSubdirectories": true, "files": ["SaveGameInfo"] }]
+            }
+            """);
+        var environment = new SaveLocatorEnvironment(null, _ => [_root], _ => null);
+
+        SaveAnalysisLocator.Locate(manifest, environment).Select(item => item.Path)
+            .Should().Equal(Path.Combine(farm, "SaveGameInfo"));
+        SaveAnalysisLocator.Locate(manifest with { Locations = [manifest.Locations[0] with { SearchSubdirectories = false }] }, environment)
+            .Should().BeEmpty();
+    }
+
+    [Test]
     public async Task Repository_InstallsVerifiedFilesAndRejectsTampering()
     {
         var repository = Path.Combine(_root, "repo");

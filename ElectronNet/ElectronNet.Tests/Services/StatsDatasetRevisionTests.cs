@@ -2,7 +2,10 @@ using ElectronNet.Models;
 using ElectronNet.Services;
 using ElectronNet.Tests.Features.Insights;
 using FluentAssertions;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using SteamStat.Contracts.Ipc;
 
 namespace ElectronNet.Tests.Services;
 
@@ -17,7 +20,18 @@ public sealed class StatsDatasetRevisionTests : InsightHostFixture
 
     [SetUp]
     public void SetUpService()
-        => _service = new StatsDatasetService(DbFactory, null!, null!, null!, NullLogger<StatsDatasetService>.Instance);
+        => _service = new StatsDatasetService(DbFactory,
+            new UseAppRecordService(DbFactory, Clock, null!, Settings, NullLogger<UseAppRecordService>.Instance), null!, null!);
+
+    [TestCase(0)]
+    [TestCase(8000)]
+    public async Task Dataset_PropagatesQueryFailures(int offset)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE use_app_record RENAME TO unavailable_records");
+        var read = () => _service.Get(new StatsDatasetRequest { Offset = offset, Limit = 8000 }, 0);
+        read.Should().Throw<SqliteException>();
+    }
 
     [Test]
     public async Task Revision_IgnoresHeartbeatsOfRunningSessionsButFollowsFinishedOnes()

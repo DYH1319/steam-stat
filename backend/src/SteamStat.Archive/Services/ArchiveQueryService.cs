@@ -254,6 +254,7 @@ internal sealed class ArchiveQueryService(
                 Outcome = acquired != null ? "acquired" : row.RemovedAt != null ? "removed" : "waiting",
                 AcquiredAt = acquired,
                 WaitDays = (int)Math.Max(0, (end - row.AddedAt) / 86400),
+                ReleaseAt = status?.ReleaseDate,
                 PriceCents = status?.PriceCents,
                 ReviewPercent = status?.ReviewPercent,
                 Delisted = status?.DelistedAt != null

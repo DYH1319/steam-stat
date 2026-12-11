@@ -11,7 +11,7 @@
         <NoWarn>CA1416</NoWarn>
         <AssemblyName>SteamStat.Server</AssemblyName>
         <RootNamespace>SteamStat.Server</RootNamespace>
-        <Version>6.0.0-beta.5</Version>
+        <Version>6.0.0-beta.6</Version>
         <InvariantGlobalization>false</InvariantGlobalization>
         <!-- SDK 10.0.112 还没有 ASP.NET Core 的程序集裁剪数据（NETSDK1226），服务端不做裁剪，关掉这个检查 -->
         <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>

@@ -241,6 +241,7 @@ public sealed record WishlistItemDto
     [IpcStringValues("waiting", "acquired", "removed")] public required string Outcome { get; init; }
     [IpcOptional, IpcNumber] public long? AcquiredAt { get; init; }
     public required int WaitDays { get; init; }
+    [IpcOptional, IpcNumber] public long? ReleaseAt { get; init; }
     [IpcOptional] public int? PriceCents { get; init; }
     [IpcOptional] public int? ReviewPercent { get; init; }
     public required bool Delisted { get; init; }

@@ -763,6 +763,18 @@ public class StoreStatusServiceTests : InsightHostFixture
     }
 
     [Test]
+    public async Task Save_ClearsTheOldDateWhenAnUpcomingReleaseBecomesUndated()
+    {
+        using var service = Service(new Handler(_ => Json("{}")));
+        var upcoming = new StoreItemStatus(1, true, false, false, true, null, null, null, null, 1893456000);
+        await service.SaveAsync([upcoming]);
+        await service.SaveAsync([upcoming with { ReleaseDate = null }]);
+
+        await using var db = DbFactory.CreateDbContext();
+        (await db.AppStoreStatusTable.AsNoTracking().SingleAsync()).ReleaseDate.Should().BeNull();
+    }
+
+    [Test]
     public async Task Refresh_AsksOnlyForDueGamesAndSkipsHiddenOnes()
     {
         Catalog.Owned.AddRange([new InsightOwnedGame(1, "A", 0, 0), new InsightOwnedGame(2, "B", 0, 0), new InsightOwnedGame(3, "C", 0, 0)]);

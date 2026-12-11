@@ -49,6 +49,8 @@ public sealed record SaveAnalysisLocation
     /// <summary>steamUserdata / documents / appData / localAppData / localLow / savedGames / gameInstall / home / xdgData / xdgConfig</summary>
     public string Root { get; init; } = string.Empty;
     public string Path { get; init; } = string.Empty;
+    /// <summary>在存档根目录的直接子目录中查找；不会继续递归。</summary>
+    public bool SearchSubdirectories { get; init; }
     public IReadOnlyList<string> Files { get; init; } = [];
 }
 

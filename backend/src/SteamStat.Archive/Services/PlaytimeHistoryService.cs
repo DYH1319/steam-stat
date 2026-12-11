@@ -257,25 +257,17 @@ public sealed class PlaytimeHistoryService(
     /// </summary>
     public IReadOnlyList<StatsBaselineDto> GetBaselines(IReadOnlyList<string>? steamIds)
     {
-        try
-        {
-            return Reconcile(new PlaytimeHistoryQueryRequest { SteamIds = steamIds }, out _, out _, out _)
-                .Select(x => new StatsBaselineDto
-                {
-                    SteamId = x.Result.SteamId,
-                    AppId = x.Result.AppId,
-                    BaselineSeconds = x.Result.BaselineSeconds,
-                    BaselineAt = x.Result.BaselineAt,
-                    OfficialMinutes = x.Result.OfficialMinutes,
-                    UntrackedSeconds = x.Result.UntrackedSeconds
-                })
-                .ToList();
-        }
-        catch (Exception exception)
-        {
-            logger.LogError(exception, "Failed to compute playtime baselines");
-            return [];
-        }
+        return Reconcile(new PlaytimeHistoryQueryRequest { SteamIds = steamIds }, out _, out _, out _)
+            .Select(x => new StatsBaselineDto
+            {
+                SteamId = x.Result.SteamId,
+                AppId = x.Result.AppId,
+                BaselineSeconds = x.Result.BaselineSeconds,
+                BaselineAt = x.Result.BaselineAt,
+                OfficialMinutes = x.Result.OfficialMinutes,
+                UntrackedSeconds = x.Result.UntrackedSeconds
+            })
+            .ToList();
     }
 
     private List<(PlaytimeReconciliation Result, int SnapshotCount, string Source)> Reconcile(

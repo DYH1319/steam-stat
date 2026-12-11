@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using SteamStat.Contracts.Ipc;
 
 namespace ElectronNet.Services;
@@ -12,8 +11,7 @@ public sealed class StatsDatasetService(
     IDbContextFactory<AppDbContext> dbContextFactory,
     UseAppRecordService useAppRecordService,
     PlaytimeHistoryService playtimeHistoryService,
-    PublicDataService publicDataService,
-    ILogger<StatsDatasetService> logger)
+    PublicDataService publicDataService)
 {
     private const int Stride = 6;
 
@@ -74,45 +72,37 @@ public sealed class StatsDatasetService(
 
     public StatsDatasetDto Get(StatsDatasetRequest request, long lastUpdateTime)
     {
-        try
-        {
-            var records = LoadRecords(request);
-            var userIds = records.Select(r => r.SteamId).Distinct().Order(StringComparer.Ordinal).ToList();
-            var userIndex = userIds.Select((id, index) => (id, index)).ToDictionary(x => x.id, x => x.index);
+        var records = LoadRecords(request);
+        var userIds = records.Select(r => r.SteamId).Distinct().Order(StringComparer.Ordinal).ToList();
+        var userIndex = userIds.Select((id, index) => (id, index)).ToDictionary(x => x.id, x => x.index);
 
-            var page = records.Skip(request.Offset).Take(request.Limit).ToList();
-            var sessions = new List<int>(page.Count * Stride);
-            foreach (var record in page)
-            {
-                sessions.Add(record.AppId);
-                sessions.Add(userIndex[record.SteamId]);
-                sessions.Add(record.StartTime);
-                sessions.Add(record.Duration);
-                sessions.Add(Math.Clamp(record.IdleDuration, 0, record.Duration));
-                sessions.Add(record.AutoTags ?? 0);
-            }
-
-            var nextOffset = request.Offset + page.Count;
-            var first = request.Offset == 0;
-            // 读完就释放，不让几万条记录一直留在内存里
-            if (nextOffset >= records.Count)
-                lock (_pagingLock) _paging = null;
-            return new StatsDatasetDto
-            {
-                Users = first ? GetUsers(userIds) : [],
-                Apps = first ? GetApps(records.Select(r => r.AppId).ToHashSet()) : [],
-                Baselines = first ? playtimeHistoryService.GetBaselines(request.SteamIds) : [],
-                Sessions = sessions,
-                Total = records.Count,
-                NextOffset = nextOffset < records.Count ? nextOffset : null,
-                LastUpdateTime = lastUpdateTime
-            };
-        }
-        catch (Exception exception)
+        var page = records.Skip(request.Offset).Take(request.Limit).ToList();
+        var sessions = new List<int>(page.Count * Stride);
+        foreach (var record in page)
         {
-            logger.LogError(exception, "Failed to build stats dataset");
-            return new StatsDatasetDto { Users = [], Apps = [], Baselines = [], Sessions = [], Total = 0, LastUpdateTime = lastUpdateTime };
+            sessions.Add(record.AppId);
+            sessions.Add(userIndex[record.SteamId]);
+            sessions.Add(record.StartTime);
+            sessions.Add(record.Duration);
+            sessions.Add(Math.Clamp(record.IdleDuration, 0, record.Duration));
+            sessions.Add(record.AutoTags ?? 0);
         }
+
+        var nextOffset = request.Offset + page.Count;
+        var first = request.Offset == 0;
+        // 读完就释放，不让几万条记录一直留在内存里
+        if (nextOffset >= records.Count)
+            lock (_pagingLock) _paging = null;
+        return new StatsDatasetDto
+        {
+            Users = first ? GetUsers(userIds) : [],
+            Apps = first ? GetApps(records.Select(r => r.AppId).ToHashSet()) : [],
+            Baselines = first ? playtimeHistoryService.GetBaselines(request.SteamIds) : [],
+            Sessions = sessions,
+            Total = records.Count,
+            NextOffset = nextOffset < records.Count ? nextOffset : null,
+            LastUpdateTime = lastUpdateTime
+        };
     }
 
     private IReadOnlyList<StatsUserDto> GetUsers(IReadOnlyList<string> steamIds)

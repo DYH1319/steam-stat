@@ -130,59 +130,51 @@ public sealed class UseAppRecordService(
     /// </summary>
     public List<UseAppRecordDto> GetValidByParam(UseAppRecordsQueryRequest param)
     {
-        try
-        {
-            var steamIds = param.SteamIds;
-            var startDate = param.StartDate;
-            var endDate = param.EndDate;
+        var steamIds = param.SteamIds;
+        var startDate = param.StartDate;
+        var endDate = param.EndDate;
 
-            using var db = dbContextFactory.CreateDbContext();
-            var records = db.UseAppRecordTable
-                // ReSharper disable once EntityFramework.UnsupportedServerSideFunctionCall
-                .LeftJoin(
-                    db.SteamAppTable,
-                    record => record.AppId,
-                    app => app.AppId,
-                    (record, app) => new { record, app }
-                )
-                .LeftJoin(
-                    db.SteamUserTable,
-                    x => x.record.SteamId,
-                    user => user.SteamId,
-                    (x, user) => new UseAppRecordDto
-                    {
-                        AppId = x.record.AppId,
-                        SteamId = x.record.SteamId,
-                        StartTime = x.record.StartTime,
-                        EndTime = x.record.EndTime ?? 0,
-                        Duration = x.record.Duration ?? 0,
-                        IdleDuration = (int)x.record.IdleDuration,
-                        ForegroundDuration = x.record.ForegroundDuration == null ? null : (int)x.record.ForegroundDuration,
-                        AppName = x.app != null ? x.app.Name : null,
-                        AppNameLocalized = x.app != null ? x.app.NameLocalizedJson : null,
-                        UserPersonaName = user != null ? user.PersonaName : null,
-                        AutoTags = x.record.AutoTags
-                    }
-                )
-                .Where(x => x.Duration > 0)
-                .Where(x => steamIds == null || steamIds.Count == 0 || steamIds.Contains(x.SteamId))
-                .Where(x => startDate == null || x.StartTime >= startDate)
-                .Where(x => endDate == null || x.StartTime <= endDate)
-                .OrderBy(x => x.StartTime)
-                .ToList();
+        using var db = dbContextFactory.CreateDbContext();
+        var records = db.UseAppRecordTable
+            // ReSharper disable once EntityFramework.UnsupportedServerSideFunctionCall
+            .LeftJoin(
+                db.SteamAppTable,
+                record => record.AppId,
+                app => app.AppId,
+                (record, app) => new { record, app }
+            )
+            .LeftJoin(
+                db.SteamUserTable,
+                x => x.record.SteamId,
+                user => user.SteamId,
+                (x, user) => new UseAppRecordDto
+                {
+                    AppId = x.record.AppId,
+                    SteamId = x.record.SteamId,
+                    StartTime = x.record.StartTime,
+                    EndTime = x.record.EndTime ?? 0,
+                    Duration = x.record.Duration ?? 0,
+                    IdleDuration = (int)x.record.IdleDuration,
+                    ForegroundDuration = x.record.ForegroundDuration == null ? null : (int)x.record.ForegroundDuration,
+                    AppName = x.app != null ? x.app.Name : null,
+                    AppNameLocalized = x.app != null ? x.app.NameLocalizedJson : null,
+                    UserPersonaName = user != null ? user.PersonaName : null,
+                    AutoTags = x.record.AutoTags
+                }
+            )
+            .Where(x => x.Duration > 0)
+            .Where(x => steamIds == null || steamIds.Count == 0 || steamIds.Contains(x.SteamId))
+            .Where(x => startDate == null || x.StartTime >= startDate)
+            .Where(x => endDate == null || x.StartTime <= endDate)
+            .OrderBy(x => x.StartTime)
+            .ToList();
 
-            var tracking = settingsStore.GetSettings().SessionTracking;
-            var rules = new SessionCleaningRules(
-                tracking?.MinDurationSeconds ?? 0,
-                tracking?.MergeGapSeconds ?? 0,
-                (tracking?.ExcludedAppIds ?? []).ToHashSet());
-            return SessionCleaner.Apply(records, rules);
-        }
-        catch (Exception exception)
-        {
-            logger.LogError(exception, "Failed to query valid usage records");
-            return [];
-        }
+        var tracking = settingsStore.GetSettings().SessionTracking;
+        var rules = new SessionCleaningRules(
+            tracking?.MinDurationSeconds ?? 0,
+            tracking?.MergeGapSeconds ?? 0,
+            (tracking?.ExcludedAppIds ?? []).ToHashSet());
+        return SessionCleaner.Apply(records, rules);
     }
 
     /// <summary>

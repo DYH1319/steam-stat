@@ -789,6 +789,7 @@ public static class FakeArchiveGenerator
     {
         using var row = new Inserter(connection, "wishlist_record", "steam_id", "app_id", "added_at", "first_seen_at", "removed_at", "priority");
         using var snapshot = new Inserter(connection, "store_page_snapshot", "app_id", "captured_at", "fingerprint", "facts");
+        using var status = new Inserter(connection, "app_store_status", "app_id", "visible", "purchasable", "is_free", "release_date", "checked_at");
         // 已入库的积压游戏：加入时间早于入库时间，算「买到了」
         foreach (var game in backlog.Take(8))
             row.Run(SteamId, game.AppId, start, start, end - random.Next(10, 200) * 86400L, null);
@@ -799,8 +800,10 @@ public static class FakeArchiveGenerator
             var added = random.NextInt64(start, end - 86400L * 20);
             var removed = index % 5 == 4 ? random.NextInt64(added + 86400, end) : (long?)null;
             row.Run(SteamId, appId, added, added, removed, index);
-            var facts = new SteamStat.Core.Archives.Store.StorePageFacts(name, "On the wishlist.", ["Tin Lantern"], ["Tin Lantern"], null, null, null, null, [], null);
+            var releaseAt = index < 3 ? end + (index + 2) * 86400L : (long?)null;
+            var facts = new SteamStat.Core.Archives.Store.StorePageFacts(name, "On the wishlist.", ["Tin Lantern"], ["Tin Lantern"], null, releaseAt, null, null, [], null);
             snapshot.Run(appId, added, facts.Fingerprint(), facts.ToJson());
+            if (releaseAt != null) status.Run(appId, 1, 0, 0, releaseAt, end);
         }
     }
 
