@@ -152,7 +152,7 @@ internal sealed class IpcMainService(
         Handle(ipcMain, HistoryIpc.GetOverview, request => playtimeHistoryService.GetOverview(request));
         HandleAsync(ipcMain, HistoryIpc.Capture, () => playtimeHistoryService.CaptureAsync());
         Handle(ipcMain, HistoryIpc.PreviewImport, request => sessionImportService.Preview(request));
-        HandleAsync(ipcMain, HistoryIpc.CommitImport, request => sessionImportService.Commit(request, taskProgress.For("historyImport")));
+        HandleAsync(ipcMain, HistoryIpc.CommitImport, request => sessionImportService.Commit(request, taskProgress.For("historyImport")), allowLongResponse: true);
         HandleAsync(ipcMain, HistoryIpc.GetImportBatches, () => syncService.MergeImportHistoryAsync(sessionImportService.GetBatches()));
         HandleAsync(ipcMain, HistoryIpc.DeleteImportBatch, request => sessionImportService.DeleteBatch(request));
 
@@ -196,7 +196,7 @@ internal sealed class IpcMainService(
         HandleAsync(ipcMain, MemoirIpc.DeleteCapsule, request => memoirJournal.DeleteCapsuleAsync(request.Id));
         HandleAsync(ipcMain, MemoirIpc.GetPreviouslyOn, request => memoirJournal.GetPreviouslyOnAsync(request));
         HandleAsync(ipcMain, MemoirIpc.PreviewSite, request => staticSite.PreviewAsync(request));
-        HandleAsync(ipcMain, MemoirIpc.ExportSite, request => staticSite.ExportAsync(request));
+        HandleAsync(ipcMain, MemoirIpc.ExportSite, request => staticSite.ExportAsync(request), allowLongResponse: true);
         HandleAsync(ipcMain, MemoirIpc.RevealSite, request => staticSite.RevealAsync(request.ExportId));
 
         // Nintendo 游玩记录（实验功能）
@@ -206,7 +206,7 @@ internal sealed class IpcMainService(
         HandleAsync(ipcMain, NintendoIpc.CancelLogin, request => nintendo.CancelLoginAsync(request.LoginId));
         HandleAsync(ipcMain, NintendoIpc.UpdateAccount, request => nintendo.UpdateAccountAsync(request));
         HandleAsync(ipcMain, NintendoIpc.UnlinkAccount, request => nintendo.UnlinkAccountAsync(request));
-        HandleAsync(ipcMain, NintendoIpc.Sync, request => nintendo.SyncAsync(request.NaIds, taskProgress.For("nintendoSync")));
+        HandleAsync(ipcMain, NintendoIpc.Sync, request => nintendo.SyncAsync(request.NaIds, taskProgress.For("nintendoSync")), allowLongResponse: true);
         HandleAsync(ipcMain, NintendoIpc.GetDataset, request => nintendo.GetDatasetAsync(request));
         HandleAsync(ipcMain, NintendoIpc.GetRevision, () => nintendo.GetRevisionAsync());
         HandleAsync(ipcMain, NintendoIpc.GetTitleHistory, request => nintendo.GetTitleHistoryAsync(request));
@@ -244,8 +244,8 @@ internal sealed class IpcMainService(
         HandleAsync(ipcMain, CircleIpc.GetLibraryEvents, request => circle.GetLibraryEventsAsync(request));
         HandleAsync(ipcMain, CircleIpc.GetAchievementRace, request => circle.GetAchievementRaceAsync(request));
         HandleAsync(ipcMain, CircleIpc.ExportCard, request => exchangeCards.ExportAsync(request));
-        HandleAsync(ipcMain, CircleIpc.SaveCardFile, request => exchangeCards.SaveFileAsync(request));
-        HandleAsync(ipcMain, CircleIpc.OpenCardFile, () => exchangeCards.OpenFileAsync());
+        HandleAsync(ipcMain, CircleIpc.SaveCardFile, request => exchangeCards.SaveFileAsync(request), allowLongResponse: true);
+        HandleAsync(ipcMain, CircleIpc.OpenCardFile, () => exchangeCards.OpenFileAsync(), allowLongResponse: true);
         HandleAsync(ipcMain, CircleIpc.ImportCard, request => exchangeCards.ImportAsync(request));
         HandleAsync(ipcMain, CircleIpc.GetCards, () => exchangeCards.GetCardsAsync());
         HandleAsync(ipcMain, CircleIpc.DeleteCard, request => exchangeCards.DeleteAsync(request));
@@ -262,7 +262,7 @@ internal sealed class IpcMainService(
         HandleAsync(ipcMain, SpectrumIpc.GetImage, request => archiveQuery.GetPaletteImageAsync(request.Id));
         HandleAsync(ipcMain, SpectrumIpc.Save, request => archiveQuery.SavePalettesAsync(request));
         HandleAsync(ipcMain, SpectrumIpc.GetSpectrum, request => archiveQuery.GetSpectrumAsync(request));
-        HandleAsync(ipcMain, SpectrumIpc.SavePoster, request => posterExport.SaveAsync(request));
+        HandleAsync(ipcMain, SpectrumIpc.SavePoster, request => posterExport.SaveAsync(request), allowLongResponse: true);
         HandleAsync(ipcMain, ReliabilityIpc.RunHealthCheck, () => archiveHealthService.RunAsync());
         HandleAsync(ipcMain, ReliabilityIpc.Explain, request => statsExplainService.ExplainAsync(request));
         Handle(ipcMain, ReliabilityIpc.GetSnapshots, () => databaseSnapshotter.List());
@@ -271,7 +271,7 @@ internal sealed class IpcMainService(
                 ? await backupService.StageSnapshotRestoreAsync(file)
                 : new BackupRestoreResultDto { Success = false, Error = "invalid" });
         HandleAsync(ipcMain, ReliabilityIpc.GetSeals, () => archiveSealService.GetOverviewAsync());
-        HandleAsync(ipcMain, ReliabilityIpc.CreateSeal, request => archiveSealService.CreateAsync(request.Year));
+        HandleAsync(ipcMain, ReliabilityIpc.CreateSeal, request => archiveSealService.CreateAsync(request.Year), allowLongResponse: true);
         HandleAsync(ipcMain, ReliabilityIpc.RevealSeal, request => archiveSealService.RevealAsync(request.Year));
         Handle(ipcMain, ReliabilityIpc.GetRichPresenceCoverage, () => IpcDtoMapper.ToRichPresenceCoverage(friendsService));
 
@@ -339,7 +339,7 @@ internal sealed class IpcMainService(
         HandleAsync(ipcMain, SteamLibraryIpc.GetSnapshot, async () =>
             IpcDtoMapper.ToDto(await libraryService.GetLibrarySnapshotAsync()));
         HandleAsync(ipcMain, SteamLibraryIpc.Refresh, async () =>
-            IpcDtoMapper.ToDto(await libraryService.RefreshLibraryAsync(taskProgress.For("librarySync"))));
+            IpcDtoMapper.ToDto(await libraryService.RefreshLibraryAsync(taskProgress.For("librarySync"))), allowLongResponse: true);
         On(ipcMain, SteamLibraryIpc.CancelRefresh, () => libraryService.CancelRefresh());
         HandleAsync(ipcMain, SteamLibraryIpc.GetPage, async request =>
             IpcDtoMapper.ToDto(await libraryService.GetLibraryPageAsync(
@@ -393,7 +393,7 @@ internal sealed class IpcMainService(
         HandleAsync(ipcMain, PlannerIpc.DeleteItem, request => plannerService.DeleteItemAsync(request));
 
         // 截图档案
-        HandleAsync(ipcMain, ScreenshotIpc.RefreshIndex, () => screenshotArchiveService.RefreshAsync(taskProgress.For("screenshotIndex")));
+        HandleAsync(ipcMain, ScreenshotIpc.RefreshIndex, () => screenshotArchiveService.RefreshAsync(taskProgress.For("screenshotIndex")), allowLongResponse: true);
         Handle(ipcMain, ScreenshotIpc.GetList, request => screenshotArchiveService.GetList(request));
         Handle(ipcMain, ScreenshotIpc.GetApps, () => screenshotArchiveService.GetApps());
         HandleAsync(ipcMain, ScreenshotIpc.RunAction, request => screenshotArchiveService.RunActionAsync(request));
@@ -402,17 +402,17 @@ internal sealed class IpcMainService(
         Handle(ipcMain, SaveBackupIpc.GetTargets, () => saveBackupService.GetTargets());
         HandleAsync(ipcMain, SaveBackupIpc.DiscoverTargets, () => saveBackupService.DiscoverAsync());
         HandleAsync(ipcMain, SaveBackupIpc.AddTarget, request => saveBackupService.AddTargetAsync(request));
-        HandleAsync(ipcMain, SaveBackupIpc.PickDirectory, () => saveBackupService.PickDirectoryAsync());
+        HandleAsync(ipcMain, SaveBackupIpc.PickDirectory, () => saveBackupService.PickDirectoryAsync(), allowLongResponse: true);
         HandleAsync(ipcMain, SaveBackupIpc.UpdateTarget, request => saveBackupService.UpdateTargetAsync(request));
         HandleAsync(ipcMain, SaveBackupIpc.RemoveTarget, request => saveBackupService.RemoveTargetAsync(request));
         HandleAsync(ipcMain, SaveBackupIpc.OpenTarget, request => saveBackupService.OpenTargetAsync(request.TargetId));
-        HandleAsync(ipcMain, SaveBackupIpc.Run, request => saveBackupService.RunAsync(request));
+        HandleAsync(ipcMain, SaveBackupIpc.Run, request => saveBackupService.RunAsync(request), allowLongResponse: true);
         On(ipcMain, SaveBackupIpc.Cancel, () => saveBackupService.Cancel());
         Handle(ipcMain, SaveBackupIpc.GetStatus, () => saveBackupService.GetStatus());
         Handle(ipcMain, SaveBackupIpc.GetSnapshots, request => saveBackupService.GetSnapshots(request.TargetId));
         Handle(ipcMain, SaveBackupIpc.GetSnapshotFiles, request => saveBackupService.GetSnapshotFiles(request.SnapshotId));
         HandleAsync(ipcMain, SaveBackupIpc.DeleteSnapshot, request => saveBackupService.DeleteSnapshotAsync(request.SnapshotId));
-        HandleAsync(ipcMain, SaveBackupIpc.ExportSnapshot, request => saveBackupService.ExportSnapshotAsync(request.SnapshotId));
+        HandleAsync(ipcMain, SaveBackupIpc.ExportSnapshot, request => saveBackupService.ExportSnapshotAsync(request.SnapshotId), allowLongResponse: true);
 
         // 存档分析插件（解析在渲染层沙箱中完成，Host 只负责插件管理与只读读取）
         Handle(ipcMain, SaveAnalysisIpc.GetPlugins, () => saveAnalysisService.GetPlugins());
@@ -423,7 +423,7 @@ internal sealed class IpcMainService(
         HandleAsync(ipcMain, SaveAnalysisIpc.GetRepository, () => saveAnalysisService.GetRepositoryAsync());
         HandleAsync(ipcMain, SaveAnalysisIpc.InstallPlugin, request => saveAnalysisService.InstallAsync(request.PluginId));
         HandleAsync(ipcMain, SaveAnalysisIpc.LocateSaves, request => saveAnalysisService.LocateAsync(request.PluginId));
-        HandleAsync(ipcMain, SaveAnalysisIpc.PickSave, () => saveAnalysisService.PickAsync());
+        HandleAsync(ipcMain, SaveAnalysisIpc.PickSave, () => saveAnalysisService.PickAsync(), allowLongResponse: true);
         HandleAsync(ipcMain, SaveAnalysisIpc.ReadSave, request => saveAnalysisService.ReadAsync(request));
 
         // 自己的资料变化
@@ -431,15 +431,15 @@ internal sealed class IpcMainService(
         HandleAsync(ipcMain, ProfileHistoryIpc.Capture, () => profileHistoryService.CaptureAsync());
 
         // 数据导出
-        HandleAsync(ipcMain, DataExportIpc.Run, request => dataExportService.ExportAsync(request, taskProgress.For("dataExport")));
+        HandleAsync(ipcMain, DataExportIpc.Run, request => dataExportService.ExportAsync(request, taskProgress.For("dataExport")), allowLongResponse: true);
         HandleAsync(ipcMain, DataExportIpc.Reveal, request => dataExportService.RevealAsync(request.ExportId));
 
         // 手动备份与恢复
-        HandleAsync(ipcMain, BackupIpc.Create, request => backupService.CreateAsync(request, taskProgress.For("backup")));
+        HandleAsync(ipcMain, BackupIpc.Create, request => backupService.CreateAsync(request, taskProgress.For("backup")), allowLongResponse: true);
         On(ipcMain, BackupIpc.CancelCreate, () => backupService.CancelCreate());
-        HandleAsync(ipcMain, BackupIpc.PickRestore, () => backupService.PickRestoreAsync());
-        HandleAsync(ipcMain, BackupIpc.Unlock, request => backupService.UnlockAsync(request));
-        HandleAsync(ipcMain, BackupIpc.StageRestore, request => backupService.StageRestoreAsync(request));
+        HandleAsync(ipcMain, BackupIpc.PickRestore, () => backupService.PickRestoreAsync(), allowLongResponse: true);
+        HandleAsync(ipcMain, BackupIpc.Unlock, request => backupService.UnlockAsync(request), allowLongResponse: true);
+        HandleAsync(ipcMain, BackupIpc.StageRestore, request => backupService.StageRestoreAsync(request), allowLongResponse: true);
         Handle(ipcMain, BackupIpc.CancelRestore, () => backupService.CancelPendingRestore());
         Handle(ipcMain, BackupIpc.GetRestoreStatus, () => backupService.GetRestoreStatus());
         Handle(ipcMain, BackupIpc.TakeRendererState, () => backupService.TakeRendererState());
@@ -456,7 +456,7 @@ internal sealed class IpcMainService(
         On(ipcMain, SyncIpc.Cancel, () => syncService.Cancel());
         HandleAsync(ipcMain, SyncIpc.Disable, request => syncService.DisableAsync(request));
         HandleAsync(ipcMain, SyncIpc.ChangePassphrase, request => syncService.ChangePassphraseAsync(request));
-        HandleAsync(ipcMain, SyncIpc.PickFolder, () => syncService.PickFolderAsync());
+        HandleAsync(ipcMain, SyncIpc.PickFolder, () => syncService.PickFolderAsync(), allowLongResponse: true);
 
         // 自建服务端
         Handle(ipcMain, ServerIpc.GetStatus, () => serverLink.GetStatus());
@@ -473,7 +473,7 @@ internal sealed class IpcMainService(
 
         // 公共数据层
         Handle(ipcMain, PublicDataIpc.GetStatus, () => publicDataService.GetStatus());
-        HandleAsync(ipcMain, PublicDataIpc.Refresh, () => publicDataService.RefreshAsync(taskProgress.For("publicData")));
+        HandleAsync(ipcMain, PublicDataIpc.Refresh, () => publicDataService.RefreshAsync(taskProgress.For("publicData")), allowLongResponse: true);
         HandleAsync(ipcMain, PublicDataIpc.SetEnabled, request => publicDataService.SetEnabledAsync(request.Enabled));
 
         #endregion
@@ -596,7 +596,7 @@ internal sealed class IpcMainService(
 
         HandleAsync(ipcMain, PopoutIpc.Open, request => popoutWindows.OpenAsync(request.Path));
         HandleAsync(ipcMain, PopoutIpc.Control, request => popoutWindows.ControlAsync(request.Id, request.Action));
-        HandleAsync(ipcMain, AppearanceIpc.PickBackground, () => appearanceService.PickBackgroundAsync());
+        HandleAsync(ipcMain, AppearanceIpc.PickBackground, () => appearanceService.PickBackgroundAsync(), allowLongResponse: true);
 
         #endregion
 
@@ -797,15 +797,27 @@ internal sealed class IpcMainService(
     private void HandleAsync<TResponse>(
         IpcMain ipcMain,
         IpcInvoke<IpcNoRequest, TResponse> endpoint,
-        Func<Task<TResponse>> handler)
-        => ipcMain.Handle(endpoint.Channel, _ => failures.RunAsync(endpoint, async () => (object)(await handler())!));
+        Func<Task<TResponse>> handler,
+        bool allowLongResponse = false)
+    {
+        Task<object> Invoke(object _) => failures.RunAsync(endpoint, async () => (object)(await handler())!);
+
+        if (allowLongResponse) ipcMain.Handle(endpoint.Channel, Invoke, responseTimeoutMs: 0);
+        else ipcMain.Handle(endpoint.Channel, Invoke);
+    }
 
     private void HandleAsync<TRequest, TResponse>(
         IpcMain ipcMain,
         IpcInvoke<TRequest, TResponse> endpoint,
-        Func<TRequest, Task<TResponse>> handler)
-        => ipcMain.Handle(endpoint.Channel, value => failures.RunAsync(endpoint, async () =>
-            (object)(await handler(requestBinder.Bind<TRequest>(value, endpoint)))!));
+        Func<TRequest, Task<TResponse>> handler,
+        bool allowLongResponse = false)
+    {
+        Task<object> Invoke(object value) => failures.RunAsync(endpoint, async () =>
+            (object)(await handler(requestBinder.Bind<TRequest>(value, endpoint)))!);
+
+        if (allowLongResponse) ipcMain.Handle(endpoint.Channel, Invoke, responseTimeoutMs: 0);
+        else ipcMain.Handle(endpoint.Channel, Invoke);
+    }
 
     private static void On(
         IpcMain ipcMain,
