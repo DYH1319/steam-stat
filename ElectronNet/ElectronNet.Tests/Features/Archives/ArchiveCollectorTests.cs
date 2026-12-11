@@ -681,6 +681,7 @@ public sealed class WishlistCollectorTests : ArchiveFixture
                 new WishlistRecord { SteamId = Me, AppId = 2, AddedAt = Clock.GetUtcNow().AddDays(-20).ToUnixTimeSeconds(), FirstSeenAt = 1, RemovedAt = Clock.GetUtcNow().AddDays(-2).ToUnixTimeSeconds() },
                 new WishlistRecord { SteamId = Me, AppId = 3, AddedAt = Clock.GetUtcNow().AddDays(-10).ToUnixTimeSeconds(), FirstSeenAt = 1 });
             db.LibraryAcquisitionTable.Add(new LibraryAcquisition { AccountName = MeAccount, AppId = 1, PackageId = 5, AcquiredAt = Clock.GetUtcNow().AddDays(-3).ToUnixTimeSeconds() });
+            db.AppStoreStatusTable.Add(new AppStoreStatus { AppId = 3, Visible = true, CheckedAt = 1, ReleaseDate = 1893456000 });
             await db.SaveChangesAsync();
         }
 
@@ -691,6 +692,8 @@ public sealed class WishlistCollectorTests : ArchiveFixture
         items[2].Outcome.Should().Be("removed");
         items[3].Outcome.Should().Be("waiting");
         items[3].WaitDays.Should().Be(10);
+        items[3].ReleaseAt.Should().Be(1893456000);
+        items[2].ReleaseAt.Should().BeNull();
     }
 
     private ArchiveQueryService Query() => QueryFactory.Create(DbFactory, Paths, Settings, Clock);

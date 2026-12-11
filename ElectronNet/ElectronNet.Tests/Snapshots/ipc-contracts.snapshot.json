@@ -5978,6 +5978,7 @@
       "outcome": "\u0027waiting\u0027 | \u0027acquired\u0027 | \u0027removed\u0027",
       "priceCents?": "number | null",
       "priority?": "number | null",
+      "releaseAt?": "number | null",
       "removedAt?": "number | null",
       "reviewPercent?": "number | null",
       "steamId": "string",

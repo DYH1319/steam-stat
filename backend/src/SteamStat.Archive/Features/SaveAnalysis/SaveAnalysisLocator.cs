@@ -13,7 +13,7 @@ public sealed record SaveLocatorEnvironment(
     Func<int, string?> InstallDirectory);
 
 /// <summary>
-/// 按插件清单的 locations 只读枚举原始存档文件：不递归、不跟随目录联接点，只返回匹配文件名通配的普通文件。
+/// 按插件清单的 locations 只读枚举匹配文件；子目录搜索最多深入一层，不跟随目录联接点。
 /// </summary>
 public static class SaveAnalysisLocator
 {
@@ -25,22 +25,7 @@ public static class SaveAnalysisLocator
         {
             foreach (var (directory, steamId) in ResolveDirectories(location, manifest, environment))
             {
-                if (!Directory.Exists(directory)) continue;
-                IEnumerable<string> files;
-                try
-                {
-                    files = Directory.EnumerateFiles(directory, "*", new EnumerationOptions
-                    {
-                        RecurseSubdirectories = false,
-                        IgnoreInaccessible = true,
-                        AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Directory
-                    }).ToList();
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-                foreach (var file in files)
+                foreach (var file in EnumerateFiles(directory, location.SearchSubdirectories))
                 {
                     var name = System.IO.Path.GetFileName(file);
                     if (!location.Files.Any(pattern => SaveAnalysisManifestLoader.MatchesPattern(name, pattern))) continue;
@@ -58,6 +43,31 @@ public static class SaveAnalysisLocator
             }
         }
         return result.OrderByDescending(item => item.ModifiedAt).ToArray();
+    }
+
+    private static IReadOnlyList<string> EnumerateFiles(string directory, bool searchSubdirectories)
+    {
+        var root = new DirectoryInfo(directory);
+        if (!root.Exists || (root.Attributes & FileAttributes.ReparsePoint) != 0) return [];
+        var options = new EnumerationOptions
+        {
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.ReparsePoint
+        };
+        try
+        {
+            var files = Directory.GetFiles(directory, "*", options).ToList();
+            if (searchSubdirectories)
+            {
+                foreach (var child in Directory.EnumerateDirectories(directory, "*", options))
+                    files.AddRange(EnumerateFiles(child, searchSubdirectories: false));
+            }
+            return files;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
     }
 
     private static IEnumerable<(string Directory, string? SteamId)> ResolveDirectories(

@@ -152,7 +152,8 @@ internal sealed class StoreStatusService(
             status.ReviewCount = item.ReviewCount ?? status.ReviewCount;
             status.ReviewPercent = item.ReviewPercent ?? status.ReviewPercent;
             status.Franchise = item.Franchise ?? status.Franchise;
-            status.ReleaseDate = item.ReleaseDate ?? status.ReleaseDate;
+            // 即将发售但商店已经撤掉具体日期时，日历应移除旧日期。
+            status.ReleaseDate = item.ComingSoon ? item.ReleaseDate : item.ReleaseDate ?? status.ReleaseDate;
             status.DelistedAt = item.Delisted ? status.DelistedAt ?? now : null;
             if (item.TagIds is { Count: > 0 }) status.TagIds = StoreArchiveService.SerializeIds(item.TagIds);
             if (item.CategoryIds is { Count: > 0 }) status.CategoryIds = StoreArchiveService.SerializeIds(item.CategoryIds);
