@@ -200,39 +200,42 @@ Steam Stat 相关的五个仓库：
 
 ## 📸 项目预览
 
-> 截图来自早期版本，当前的界面和菜单已有较大变化。
+截图来自 Steam Stat 桌面应用，使用演示档案。根据系统主题显示亮色或暗色界面。
 
-<div align="center">
+### 仪表盘
 
-### Steam 状态
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/steam-status-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/steam-status.png">
-  <img alt="Steam 状态" src="docs/screenshots/steam-status.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard-zh-cn-dark.webp">
+  <img alt="仪表盘中的游玩时长、最近会话和成就" src="docs/screenshots/dashboard-zh-cn-light.webp">
 </picture>
 
-### Steam 用户信息
+### 游戏库
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/steam-user-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/steam-user.png">
-  <img alt="Steam 用户信息" src="docs/screenshots/steam-user.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/library-zh-cn-dark.webp">
+  <img alt="游戏库表格中的游戏、游玩时长和游玩状态" src="docs/screenshots/library-zh-cn-light.webp">
 </picture>
 
-### Steam 应用信息
+### 使用统计
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/steam-app-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/steam-app.png">
-  <img alt="Steam 应用信息" src="docs/screenshots/steam-app.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/playtime-zh-cn-dark.webp">
+  <img alt="本地使用统计中的时长对比和游戏时长分布" src="docs/screenshots/playtime-zh-cn-light.webp">
 </picture>
 
-### Steam 使用统计
+### 成就档案
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/steam-usage-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/steam-usage.png">
-  <img alt="Steam 使用统计" src="docs/screenshots/steam-usage.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/achievements-zh-cn-dark.webp">
+  <img alt="成就档案中的解锁记录和完成进度" src="docs/screenshots/achievements-zh-cn-light.webp">
 </picture>
 
-</div>
+### 规划日历
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/calendar-zh-cn-dark.webp">
+  <img alt="规划日历中的游玩计划和实际会话" src="docs/screenshots/calendar-zh-cn-light.webp">
+</picture>
 
 ---
 
