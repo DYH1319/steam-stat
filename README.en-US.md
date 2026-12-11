@@ -204,39 +204,42 @@ issues will be closed:
 
 ## 📸 Screenshots
 
-> These screenshots are from an early version. The current interface and menus have changed considerably.
+Captured in the Steam Stat desktop app with demo data. Light and dark screenshots follow your system theme.
 
-<div align="center">
+### Dashboard
 
-### Steam Status
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/steam-status-en-US-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/steam-status-en-US.png">
-  <img alt="Steam Status" src="docs/screenshots/steam-status-en-US.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard-en-dark.webp">
+  <img alt="Dashboard showing playtime, recent sessions, and achievements" src="docs/screenshots/dashboard-en-light.webp">
 </picture>
 
-### Steam User Information
+### Game Library
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/steam-user-en-US-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/steam-user-en-US.png">
-  <img alt="Steam User Information" src="docs/screenshots/steam-user-en-US.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/library-en-dark.webp">
+  <img alt="Game library table showing games, playtime, and play status" src="docs/screenshots/library-en-light.webp">
 </picture>
 
-### Steam App Information
+### Playtime Statistics
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/steam-app-en-US-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/steam-app-en-US.png">
-  <img alt="Steam App Information" src="docs/screenshots/steam-app-en-US.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/playtime-en-dark.webp">
+  <img alt="Playtime statistics showing period comparisons and playtime by game" src="docs/screenshots/playtime-en-light.webp">
 </picture>
 
-### Steam Usage Statistics
+### Achievement Archive
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/steam-usage-en-US-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/steam-usage-en-US.png">
-  <img alt="Steam Usage Statistics" src="docs/screenshots/steam-usage-en-US.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/achievements-en-dark.webp">
+  <img alt="Achievement archive showing unlocks and completion progress" src="docs/screenshots/achievements-en-light.webp">
 </picture>
 
-</div>
+### Planning Calendar
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/calendar-en-dark.webp">
+  <img alt="Planning calendar showing scheduled play and recorded sessions" src="docs/screenshots/calendar-en-light.webp">
+</picture>
 
 ---
 
